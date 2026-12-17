@@ -269,43 +269,155 @@ def run_examples(card: dict, base: Path) -> list[dict]:
 
 
 # ================================================================ usage + leaderboard
+#
+# The leaderboard is the team's, not one machine's. Whenever a GitHub token and organization are set up,
+# "served" and "reported" events go to the organization's workflow_cards repo as one small file each
+# (usage/<workflow>/<time>-<event>[-<outcome>]-<random>.json). A new file per event means two people
+# reporting at once never edit the same file, and the board can be counted from the file names in a
+# single read of the repo's tree. Every such commit also refreshes LEADERBOARD.md and leaderboard.html
+# in that repo, so the board on GitHub is always current.
+#
+# With no token (dry runs, tests, a laptop with nothing set up) or WORKFLOW_CARDS_USAGE=local, events go to
+# registry/usage.jsonl instead. "checked" and "graded" stay local either way: they're the operator's own
+# working steps, not the team's verdict.
+
+SHARED_EVENTS = {"served", "reported"}
+USAGE_DIR = "usage/"
+_shared_cache: dict = {"at": 0.0, "paths": None}
+
 
 def usage_path() -> Path:
     return home() / "usage.jsonl"
 
 
-def log_use(wid: str, event: str, **data: Any) -> None:
+def usage_store():
+    """(GitHub client, owner, repo, branch) for the team's shared log, or None when it isn't set up."""
+    if os.environ.get("WORKFLOW_CARDS_NO_LOG") or os.environ.get("WORKFLOW_CARDS_USAGE", "").lower() == "local":
+        return None
+    from . import github as G
+    cfg = G.config()
+    if not (cfg.get("token") and cfg.get("owner")):
+        return None
+    return (G.GitHub(cfg["token"], cfg["api"]), cfg["owner"], cfg.get("usage_repo", "workflow_cards"),
+            cfg.get("usage_branch", "main"))
+
+
+def _event_path(e: dict) -> str:
+    stamp = e["ts"].replace("-", "").replace(":", "")
+    kind = e["event"] + (f"-{e['outcome']}" if e.get("outcome") else "")
+    return f"{USAGE_DIR}{e['workflow']}/{stamp}-{kind}-{os.urandom(3).hex()}.json"
+
+
+def _parse_event_path(path: str) -> dict | None:
+    """usage/<wid>/<YYYYMMDDTHHMMSSZ>-<event>[-<outcome>]-<rand>.json -> event fields, or None."""
+    parts = path[len(USAGE_DIR):].split("/")
+    if len(parts) != 2 or not parts[1].endswith(".json"):
+        return None
+    bits = parts[1][:-5].split("-")
+    if len(bits) not in (3, 4):
+        return None
+    ts = bits[0]
+    if len(ts) != 16:
+        return None
+    e = {"workflow": parts[0], "event": bits[1],
+         "ts": f"{ts[0:4]}-{ts[4:6]}-{ts[6:8]}T{ts[9:11]}:{ts[11:13]}:{ts[13:15]}Z"}
+    if len(bits) == 4:
+        e["outcome"] = bits[2]
+    return e
+
+
+def _shared_paths(store, fresh: bool = False) -> list[str]:
+    import time
+    if fresh or _shared_cache["paths"] is None or time.time() - _shared_cache["at"] > 20:
+        gh, owner, repo, branch = store
+        _shared_cache["paths"] = list(gh.list_tree(owner, repo, branch, USAGE_DIR))
+        _shared_cache["at"] = time.time()
+    return _shared_cache["paths"]
+
+
+def _share(store, e: dict) -> str:
+    """Commit one event file (plus refreshed leaderboard pages) to the shared log. Returns the commit sha."""
+    gh, owner, repo, branch = store
+    path = _event_path(e)
+
+    def build() -> dict[str, bytes]:
+        paths = _shared_paths(store, fresh=True) + [path]
+        md, html = render_leaderboard(leaderboard(usage_stats(paths)), source="the usage/ folder, one file per event")
+        return {path: (json.dumps(e, indent=2) + "\n").encode(), "LEADERBOARD.md": md.encode(), "leaderboard.html": html.encode()}
+
+    what = f"{e['outcome'].replace('_', ' ')} report" if e.get("outcome") else e["event"]
+    sha = gh.add_files(owner, repo, build, f"Usage: {e['workflow']} {what}", branch)
+    _shared_cache["paths"] = None
+    return sha
+
+
+def log_use(wid: str, event: str, **data: Any) -> dict:
+    """Record one event. Returns where it went: {"shared": True, "commit": sha} or {"shared": False, ...}."""
     if os.environ.get("WORKFLOW_CARDS_NO_LOG"):
-        return
+        return {"shared": False, "logged": False}
+    e = {"ts": _now(), "workflow": wid, "event": event, **{k: v for k, v in data.items() if v is not None}}
+    store = usage_store() if event in SHARED_EVENTS else None
+    if store:
+        from .github import GitHubError
+        try:
+            return {"shared": True, "commit": _share(store, e)}
+        except GitHubError as err:
+            if event == "reported":
+                raise  # a report that didn't reach the team's log must say so, not quietly stay on one machine
+            e["not_shared"] = str(err)[:200]
     usage_path().parent.mkdir(parents=True, exist_ok=True)
     with usage_path().open("a") as f:
-        f.write(json.dumps({"ts": _now(), "workflow": wid, "event": event, **data}) + "\n")
+        f.write(json.dumps(e) + "\n")
+    return {"shared": False, "logged": True}
 
 
 def report_use(wid: str, outcome: str, note: str = "", operator: str = "") -> dict:
     if outcome not in {"worked", "partly", "did_not_work"}:
         raise ValueError("outcome must be worked, partly or did_not_work")
     get_card(wid)
-    log_use(wid, "reported", outcome=outcome, note=note[:500], operator=operator or None)
-    return {"recorded": True, "workflow": wid, "outcome": outcome, "leaderboard_now": leaderboard()[:5]}
+    from .github import GitHubError
+    try:
+        where = log_use(wid, "reported", outcome=outcome, note=note[:500], operator=operator or None)
+    except GitHubError as err:
+        return {"recorded": False, "workflow": wid, "outcome": outcome,
+                "error": f"The report didn't reach the team's log on GitHub: {err}"}
+    if where.get("logged") and not where.get("shared"):
+        try:  # local mode: keep the local pages in step with the local log
+            write_leaderboard()
+        except OSError:
+            pass
+    return {"recorded": where.get("shared") or where.get("logged", False), "workflow": wid, "outcome": outcome,
+            "shared_with_team": bool(where.get("shared")), "leaderboard_now": leaderboard()[:5]}
 
 
-def usage_stats() -> dict[str, dict]:
+def usage_stats(shared_paths: list[str] | None = None) -> dict[str, dict]:
+    """Counts per workflow. Served and reported come from the team's log when it's set up, otherwise from
+    the local file; checked and graded always come from the local file."""
+    if shared_paths is None:
+        store = usage_store()
+        if store:
+            from .github import GitHubError
+            try:
+                shared_paths = _shared_paths(store)
+            except GitHubError:
+                shared_paths = None  # can't read the team's log right now: show this machine's instead
+    events = []
+    if usage_path().exists():
+        for line in usage_path().read_text().splitlines():
+            if line.strip():
+                e = json.loads(line)
+                if shared_paths is None or e["event"] not in SHARED_EVENTS:
+                    events.append(e)
+    for path in shared_paths or []:
+        e = _parse_event_path(path)
+        if e and e["event"] in SHARED_EVENTS:
+            events.append(e)
     stats: dict[str, dict] = {}
-    if not usage_path().exists():
-        return stats
-    for line in usage_path().read_text().splitlines():
-        if not line.strip():
-            continue
-        e = json.loads(line)
+    for e in sorted(events, key=lambda x: x["ts"]):
         s = stats.setdefault(e["workflow"], {"served": 0, "checked": 0, "graded": 0, "worked": 0, "partly": 0, "did_not_work": 0, "last_used": None, "notes": []})
-        if e["event"] == "served":
-            s["served"] += 1
-        elif e["event"] == "checked":
-            s["checked"] += 1
-        elif e["event"] == "graded":
-            s["graded"] += 1
-        elif e["event"] == "reported":
+        if e["event"] in ("served", "checked", "graded"):
+            s[e["event"]] += 1
+        elif e["event"] == "reported" and e.get("outcome") in ("worked", "partly", "did_not_work"):
             s[e["outcome"]] += 1
             if e.get("note"):
                 s["notes"].append(e["note"])
@@ -313,12 +425,12 @@ def usage_stats() -> dict[str, dict]:
     return stats
 
 
-def leaderboard() -> list[dict]:
+def leaderboard(stats: dict[str, dict] | None = None) -> list[dict]:
     """Ranked by what teammates report back, not by stars or views.
 
     score = worked + 0.5 * partly - did_not_work, ties broken by times served."""
     idx = load_index()["workflows"]
-    stats = usage_stats()
+    stats = usage_stats() if stats is None else stats
     rows = []
     for wid, meta in idx.items():
         s = stats.get(wid, {})
@@ -335,16 +447,17 @@ def leaderboard() -> list[dict]:
     return rows
 
 
-def write_leaderboard(out_dir: Path = ROOT) -> list[Path]:
-    rows = leaderboard()
-    md = ["# Workflow leaderboard", "", "Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), then by times served. Stars and page views don't count.", "",
+RANKING = ("Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), "
+           "then by times served. Stars and page views don't count.")
+
+
+def render_leaderboard(rows: list[dict], source: str = "registry/usage.jsonl") -> tuple[str, str]:
+    """LEADERBOARD.md and leaderboard.html as text."""
+    md = ["# Workflow leaderboard", "", RANKING, "",
           "| # | Workflow | Owner | Served | Worked | Partly | Didn't | Score |", "|---|---|---|---|---|---|---|---|"]
     for i, r in enumerate(rows, 1):
         md.append(f"| {i} | [{r['name']}]({r['repo']}) | {r['owner']} | {r['served']} | {r['worked']} | {r['partly']} | {r['did_not_work']} | {r['score']:g} |")
-    md += ["", f"_Generated {_now()} from `registry/usage.jsonl`._", ""]
-    p_md = out_dir / "LEADERBOARD.md"
-    p_md.write_text("\n".join(md))
-
+    md += ["", f"_Generated {_now()} from {source}._", ""]
     trs = "\n".join(
         f"<tr><td>{i}</td><td><a href=\"{r['repo']}\">{r['name']}</a><div class=s>{r['status']}</div></td><td>{r['owner']}</td><td>{r['served']}</td>"
         f"<td>{r['worked']}</td><td>{r['partly']}</td><td>{r['did_not_work']}</td><td><b>{r['score']:g}</b></td></tr>"
@@ -356,11 +469,25 @@ table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:10px 
 th{{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666}}.s{{font-size:12px;color:#888}}a{{color:#0a58ca;text-decoration:none}}
 p{{color:#555}}</style>
 <h1>Workflow leaderboard</h1>
-<p>Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), then by times served. Stars and page views don't count.</p>
+<p>{RANKING}</p>
 <table><tr><th>#</th><th>Workflow</th><th>Owner</th><th>Served</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Score</th></tr>
-{trs}</table><p class=s>Generated {_now()}.</p></html>
+{trs}</table><p class=s>Generated {_now()} from {source}.</p></html>
 """
-    p_html = out_dir / "leaderboard.html"
+    return "\n".join(md), html
+
+
+def write_leaderboard(out_dir: Path | None = None) -> list[Path]:
+    """Write LEADERBOARD.md and leaderboard.html locally. By default beside the registry: the repo root for the
+    repo's own registry, or inside a registry folder set with WORKFLOW_CARDS_HOME (so a scratch run never
+    overwrites the repo's files). With the shared log set up, the pages on GitHub refresh by themselves;
+    this is for a local copy."""
+    if out_dir is None:
+        out_dir = ROOT if home().resolve() == (ROOT / "registry").resolve() else home()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    source = "the team's usage/ folder on GitHub" if usage_store() else "registry/usage.jsonl"
+    md, html = render_leaderboard(leaderboard(), source)
+    p_md, p_html = out_dir / "LEADERBOARD.md", out_dir / "leaderboard.html"
+    p_md.write_text(md)
     p_html.write_text(html)
     return [p_md, p_html]
 

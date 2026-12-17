@@ -1,0 +1,8 @@
+{
+  "ts": "2026-12-17T14:48:12Z",
+  "workflow": "prior-auth-letter",
+  "event": "reported",
+  "outcome": "worked",
+  "note": "Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.",
+  "operator": "demo (simulated)"
+}

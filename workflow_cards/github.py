@@ -117,8 +117,55 @@ class GitHub:
             return None
         return base64.b64decode(d.get("content", "")).decode(errors="ignore")
 
-    def commit_tree(self, owner: str, name: str, branch: str, files: dict[str, bytes], message: str) -> str:
-        """Replace the whole branch contents with `files` in one commit. Returns the commit sha."""
+    def root_names(self, owner: str, name: str) -> list[str]:
+        """File names at the top of the default branch ([] if empty or unreadable)."""
+        try:
+            d = self.req("GET", f"/repos/{owner}/{name}/contents")
+        except GitHubError:
+            return []
+        return [x.get("name", "") for x in d] if isinstance(d, list) else []
+
+    def list_tree(self, owner: str, name: str, branch: str = "main", prefix: str = "") -> dict[str, str]:
+        """Every file under `prefix` on the branch, path -> blob sha, in one call ({} if the repo or branch is empty)."""
+        try:
+            d = self.req("GET", f"/repos/{owner}/{name}/git/trees/{branch}?recursive=1")
+        except GitHubError as e:
+            if "GitHub 404" in str(e) or "GitHub 409" in str(e):
+                return {}
+            raise
+        return {t["path"]: t["sha"] for t in d.get("tree", []) if t.get("type") == "blob" and t["path"].startswith(prefix)}
+
+    def add_files(self, owner: str, name: str, build: Callable[[], dict[str, bytes]], message: str,
+                  branch: str = "main", tries: int = 5) -> str:
+        """Add or replace a few files on top of the branch in one commit, leaving everything else as it is.
+
+        `build` is called on every attempt, so files that depend on what's already there (the leaderboard
+        pages) are worked out again if someone else committed first and the branch moved."""
+        base = f"/repos/{owner}/{name}"
+        last = None
+        for attempt in range(tries):
+            parent = self.req("GET", f"{base}/git/ref/heads/{branch}")["object"]["sha"]
+            base_tree = self.req("GET", f"{base}/git/commits/{parent}")["tree"]["sha"]
+            entries = []
+            for path, content in sorted(build().items()):
+                blob = self.req("POST", f"{base}/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+            tree = self.req("POST", f"{base}/git/trees", {"base_tree": base_tree, "tree": entries})
+            commit = self.req("POST", f"{base}/git/commits", {"message": message, "tree": tree["sha"], "parents": [parent]})
+            try:
+                self.req("PATCH", f"{base}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False})
+                return commit["sha"]
+            except GitHubError as e:  # someone else committed in between: start again from the new tip
+                if "GitHub 422" not in str(e) and "GitHub 409" not in str(e):
+                    raise
+                last = e
+                time.sleep(0.5 * (attempt + 1))
+        raise GitHubError(f"Couldn't add to {owner}/{name} after {tries} tries: {last}")
+
+    def commit_tree(self, owner: str, name: str, branch: str, files: dict[str, bytes], message: str,
+                    keep_prefix: str = "") -> str:
+        """Replace the whole branch contents with `files` in one commit. Returns the commit sha.
+        Files already on the branch under `keep_prefix` (the shared usage log) are kept as they are."""
         base = f"/repos/{owner}/{name}"
         ref = None
         for _ in range(10):  # a brand-new repo's first commit can take a moment to appear
@@ -131,6 +178,10 @@ class GitHub:
             raise GitHubError(f"Branch {branch} never appeared in {owner}/{name}.")
         parent = ref["object"]["sha"]
         entries = []
+        if keep_prefix:
+            for path, sha in sorted(self.list_tree(owner, name, branch, keep_prefix).items()):
+                if path not in files:
+                    entries.append({"path": path, "mode": "100644", "type": "blob", "sha": sha})
         for path, content in sorted(files.items()):
             blob = self.req("POST", f"{base}/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
             entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
@@ -155,9 +206,15 @@ def publish_folder(folder: Path, card: dict, owner: str, visibility: str, gh: Gi
     existing = gh.get_repo(owner, name)
     if existing:
         remote_card = gh.read_file(owner, name, "workflow-card.yaml") or ""
-        if f"id: {name}" not in remote_card:
+        if f"id: {name}" in remote_card:
+            action = "updated"
+        elif not remote_card and set(gh.root_names(owner, name)) <= {"README.md"} \
+                and (existing.get("description") or "") == card["summary"][:350]:
+            # An earlier publish created the repo but stopped before its first commit: finish that publish.
+            action = "created"
+        else:
             raise GitHubError(f"{owner}/{name} already exists and isn't this workflow. Pick another id.")
-        action, repo = "updated", existing
+        repo = existing
     else:
         repo = gh.create_repo(owner, name, card["summary"], private=(visibility != "public"))
         action = "created"
@@ -181,5 +238,5 @@ def publish_self(folder: Path, owner: str, visibility: str, gh: GitHub, name: st
                               private=(visibility != "public"))
         action = "created"
     sha = gh.commit_tree(owner, name, repo.get("default_branch", "main"), collect_files(folder),
-                         "Publish the workflow-cards server")
+                         "Publish the workflow-cards server", keep_prefix="usage/")
     return {"action": action, "repo": repo["html_url"], "commit": sha, "visibility": "private" if repo.get("private") else "public"}

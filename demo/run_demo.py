@@ -4,7 +4,7 @@ The letters themselves (demo/cases/*/letter.md) were drafted by Claude following
 the prior-auth-letter repo, with the check_case findings in hand. Everything else below is a real tool call.
 
     python demo/run_demo.py            # replays against a scratch copy of the registry
-    python demo/run_demo.py --record   # also writes the reports to registry/usage.jsonl
+    python demo/run_demo.py --record   # also records the reports (to the team's log on GitHub when set up)
 """
 import asyncio
 import json
@@ -96,6 +96,7 @@ async def main():
         scratch = Path(tempfile.mkdtemp()) / "registry"
         shutil.copytree(ROOT / "registry", scratch, ignore=shutil.ignore_patterns("usage.jsonl"))
         env["WORKFLOW_CARDS_HOME"] = str(scratch)
+        env["WORKFLOW_CARDS_USAGE"] = "local"  # a practice run never posts to the team's leaderboard
     params = StdioServerParameters(command=sys.executable, args=["-m", "workflow_cards.server"], cwd=str(ROOT), env=env)
     OUT.mkdir(parents=True, exist_ok=True)
     async with stdio_client(params) as (r, w):

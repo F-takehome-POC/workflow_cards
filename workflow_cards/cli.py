@@ -4,7 +4,7 @@
   workflow-cards publish workflows/prior-auth-letter            create the repo on GitHub
   workflow-cards publish workflows/prior-auth-letter --dry-run  build it locally, touch nothing
   workflow-cards publish-self                   create the library's own repo (workflow_cards) in the organization
-  workflow-cards leaderboard                    print the ranking
+  workflow-cards leaderboard [--write]          print the ranking (--write regenerates the pages)
 
 A source folder holds workflow-card.yaml, the payload folder the card names, and the examples the card lists.
 """
@@ -46,6 +46,7 @@ def cmd_publish(args) -> int:
         os.environ["WORKFLOW_CARDS_HOME"] = str(scratch / "registry")
         os.environ["WORKFLOW_CARDS_STAGING"] = str(scratch / "repos")
         os.environ["WORKFLOW_CARDS_NO_LOG"] = "1"
+        os.environ["WORKFLOW_CARDS_USAGE"] = "local"
     from . import core
     staged = _stage_from_folder(core, src)
     print(f"Staged {src.name}: {'ok' if staged['ok'] else 'problems'}")
@@ -88,6 +89,13 @@ def cmd_doctor(args) -> int:
     except G.GitHubError as e:
         print(f"Problem: {e}")
         return 1
+    usage_repo = cfg.get("usage_repo", "workflow_cards")
+    try:
+        n = len(gh.list_tree(cfg["owner"], usage_repo, cfg.get("usage_branch", "main"), "usage/"))
+        print(f"Team usage log: {cfg['owner']}/{usage_repo}/usage ({n} events so far)")
+    except G.GitHubError as e:
+        print(f"Team usage log: can't read {cfg['owner']}/{usage_repo} ({e}). The token needs Contents read/write on it.")
+        return 1
     print("Ready to publish.")
     return 0
 
@@ -115,8 +123,12 @@ def cmd_publish_self(args) -> int:
 
 def cmd_leaderboard(args) -> int:
     from . import core
+    print("From the team's log on GitHub" if core.usage_store() else "From this machine's log (no GitHub token set up)")
     for i, row in enumerate(core.leaderboard(), 1):
-        print(f"{i}. {row['id']}  score {row['score']:g}  served {row['served']}")
+        print(f"{i}. {row['id']}  score {row['score']:g}  served {row['served']}  reports {row['reports']}")
+    if args.write:
+        for path in core.write_leaderboard():
+            print(f"Wrote {path}")
     return 0
 
 
@@ -135,7 +147,9 @@ def main(argv=None) -> int:
     me.add_argument("--owner")
     me.set_defaults(func=cmd_publish_self)
     sub.add_parser("doctor", help="check the token and organization").set_defaults(func=cmd_doctor)
-    sub.add_parser("leaderboard", help="print the ranking").set_defaults(func=cmd_leaderboard)
+    lb = sub.add_parser("leaderboard", help="print the ranking")
+    lb.add_argument("--write", action="store_true", help="also regenerate LEADERBOARD.md and leaderboard.html")
+    lb.set_defaults(func=cmd_leaderboard)
     args = p.parse_args(argv)
     return args.func(args)
 

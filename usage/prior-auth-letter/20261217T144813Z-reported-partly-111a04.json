@@ -1,0 +1,8 @@
+{
+  "ts": "2026-12-17T14:48:13Z",
+  "workflow": "prior-auth-letter",
+  "event": "reported",
+  "outcome": "partly",
+  "note": "Demo run 2 (simulated operator report): letter is ready except the ICD-10 code and methotrexate start date, which need the clinic.",
+  "operator": "demo (simulated)"
+}

@@ -69,15 +69,17 @@ def grade_output(workflow_id: str, inputs: dict, output: str) -> str:
 
 
 @mcp.tool()
-def report_use(workflow_id: str, outcome: str, note: str = "") -> str:
+def report_use(workflow_id: str, outcome: str, note: str = "", operator: str = "") -> str:
     """After the operator has used the result: outcome is worked, partly or did_not_work, with a short note on
-    why. This is what ranks the leaderboard."""
-    return _j(core.report_use(workflow_id, outcome, note))
+    why, and the operator's name or team if they give it. This is what ranks the leaderboard. The report goes to
+    the team's log in the organization's workflow_cards repo, so every teammate sees the same board; tell the
+    operator if it comes back with recorded false. Never put patient details in the note."""
+    return _j(core.report_use(workflow_id, outcome, note, operator))
 
 
 @mcp.tool()
 def leaderboard() -> str:
-    """All shared workflows ranked by what teammates reported after using them."""
+    """All shared workflows ranked by what teammates reported after using them, read from the team's log on GitHub."""
     return _j(core.leaderboard())
 
 

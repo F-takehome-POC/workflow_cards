@@ -46,7 +46,7 @@ The server never calls a model. It holds the contract and runs the deterministic
 | `get_workflow` | Returns the full card. |
 | `check_case` | Before running: fit signals, missing / invalid / conflicting inputs, and the fit questions to put to the operator. Verdict: `ready`, `ready_with_gaps` or `blocked`. |
 | `grade_output` | After running: machine checks on the output, the items Claude must judge with a quote, and the human-judgment list. |
-| `report_use` | Worked / partly / didn't, with a note. This is what ranks the leaderboard. |
+| `report_use` | Worked / partly / didn't, with a note. Goes to the team's usage log on GitHub, which ranks the leaderboard. |
 | `leaderboard` | All workflows ranked by reported outcomes. |
 
 **Author side**
@@ -66,7 +66,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 17 tests: demo cases, checks, search, scrubbing, GitHub publish (faked)
+python -m pytest -q                     # 25 tests: demo cases, checks, search, scrubbing, GitHub publish and team usage log (faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 
@@ -106,6 +106,7 @@ Publishing needs one credential that belongs to the team's GitHub organization (
    - Repository access: All repositories
    - Repository permissions: Administration **Read and write**, Contents **Read and write** (Metadata read is added for you)
    - If the organization requires approval, approve it under the organization's Settings > Personal access tokens > Pending requests.
+   - The same token writes the team's usage log (the `usage/` folder in `workflow_cards`), so every machine and a hosted server share one leaderboard. `workflow-cards doctor` checks it can read that folder.
 2. **Put it where the server reads it.** Either a config file:
 
    ```bash
@@ -146,16 +147,16 @@ Both runs use the [prior authorization letter](https://github.com/F-takehome-POC
 | [prior-auth-letter](https://github.com/F-takehome-POC/prior-auth-letter) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 | [claim-denial-decoder](https://github.com/F-takehome-POC/claim-denial-decoder) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 
-Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)), generated from `registry/usage.jsonl`. It ranks by reported outcomes (worked 1, partly 0.5, didn't -1), not stars or views. Today it holds only the two demo runs.
+Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)). It ranks by reported outcomes (worked 1, partly 0.5, didn't -1), not stars or views. The counts live in [`usage/`](usage), one small file per use or report, written by whichever machine ran the workflow, and every report commits a fresh copy of both pages, so the whole team reads the same board. One file per event means two people reporting at once never touch the same file, and the board is counted from the file names in one read. The four events there now are the two demo runs, which are simulated.
 
 ## What's real and what's stubbed
 
 **Works end to end:** the card spec, all nine tools over stdio, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool create the workflow's repo in the organization through the GitHub API with the org's token, or build it on disk as a dry run.
 
 **Stubbed or simplified:**
-- The registry is a JSON file and a JSONL log in this repo, not a service. Teams would need a shared store.
+- The registry index is a JSON file in this repo, not a service. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
 - Search is keyword ranking (BM25), fine for tens of cards. Past that, add embeddings over the card text.
-- The GitHub publish path is tested against a fake GitHub (call order, create vs update, refusing a foreign repo, permission errors). Its first run against real GitHub is the live demo.
+- The GitHub publish and usage paths are tested against a fake GitHub (create vs update, finishing a half-made repo, refusing a foreign repo, two reports at once). Publish has also run for real: both workflow repos in the organization were created by it.
 - No auth or per-team permissions. Every reader can see every card.
 - Outcome reports in the demo are simulated.
 
