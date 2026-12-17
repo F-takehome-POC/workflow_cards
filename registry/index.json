@@ -1,0 +1,24 @@
+{
+  "workflows": {
+    "prior-auth-letter": {
+      "name": "Prior authorization letter for a specialty drug",
+      "summary": "Drafts a prior authorization or appeal letter (letter of medical necessity) for a specialty drug from the chart facts, marks anything unverified as \"to confirm\", and hands it to the prescriber to review and sign.",
+      "repo": "https://github.com/F-takehome-POC/prior-auth-letter",
+      "payload_type": "claude-skill",
+      "owner": "Gabe (packaging); Mohit Aggarwal (original skill)",
+      "status": "pilot",
+      "registered_at": "2026-12-17T14:46:04Z",
+      "updated_at": "2026-12-17T14:46:04Z"
+    },
+    "claim-denial-decoder": {
+      "name": "Claim denial decoder and appeal",
+      "summary": "Reads a payer's denial, says in plain words what reason it gives and whether that kind of denial is usually worth appealing, lists the evidence that answers it, and drafts a point-by-point appeal with the deadlines.",
+      "repo": "https://github.com/F-takehome-POC/claim-denial-decoder",
+      "payload_type": "claude-skill",
+      "owner": "Gabe (packaging); Mohit Aggarwal (original skill)",
+      "status": "draft",
+      "registered_at": "2026-12-17T14:46:05Z",
+      "updated_at": "2026-12-17T14:46:05Z"
+    }
+  }
+}

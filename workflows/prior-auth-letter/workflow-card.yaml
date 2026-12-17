@@ -1,0 +1,231 @@
+card_version: "0.1"
+id: prior-auth-letter
+name: Prior authorization letter for a specialty drug
+summary: >-
+  Drafts a prior authorization or appeal letter (letter of medical necessity) for a specialty drug from the
+  chart facts, marks anything unverified as "to confirm", and hands it to the prescriber to review and sign.
+owner:
+  name: Gabe (packaging); Mohit Aggarwal (original skill)
+  team: Access Operations (fictional)
+status: pilot
+tags: [prior authorization, PA, letter of medical necessity, LMN, appeal, specialty drug, biologic, step therapy]
+
+payload:
+  type: claude-skill
+  path: payload/
+  entrypoint: payload/SKILL.md
+  how_to_run: |
+    1. In Claude, load the skill in payload/SKILL.md (Claude Code: copy the folder to ~/.claude/skills/;
+       claude.ai: upload it under Settings > Capabilities > Skills).
+    2. Paste the case inputs as JSON or plain text, plus every finding from check_case, and ask:
+       "Write the prior authorization letter. Mark every finding as a fact to confirm."
+    3. Grade the draft with grade_output before anyone else reads it.
+  requires: [Claude with Skills enabled]
+  license: MIT
+  attribution: >-
+    The payload is the prior-authorization-letter skill by Mohit Aggarwal, from
+    https://github.com/mohitagw15856/pm-claude-skills (MIT, (c) 2026 Mohit Aggarwal), copied unchanged.
+    The card, examples and checks around it are new. For the payer-side view (reviewing a PA rather than
+    writing one), see Anthropic's prior-auth skill at https://github.com/anthropics/healthcare (not open
+    source, so linked rather than copied).
+
+use_when:
+  - text: The prescriber has chosen a specialty drug and dose, and the payer requires prior authorization for it.
+    ask: Has the prescriber settled on this drug and dose, or is that still being decided?
+  - text: The payer denied a PA and you're writing the first-level appeal, with the denial reason in hand.
+  - text: You have the chart notes that document diagnosis, severity and the drugs already tried.
+    ask: Do you have the chart notes, or only what the patient or clinic told you by phone?
+
+do_not_use_when:
+  - text: The payer only accepts its own electronic PA question set (for example through CoverMyMeds), not a letter.
+    signals: [covermymeds, ePA portal, electronic prior auth, question set]
+    ask: Does this payer take a letter, or only its own ePA form? If ePA only, answer the form; this letter can still feed the free-text box.
+  - text: It's a formulary exception for a non-formulary drug. That needs the payer's exception form and a different argument.
+    signals: [non-formulary, formulary exception, not on formulary]
+  - text: A peer-to-peer review is already scheduled. The prescriber needs talking points, not a letter.
+    signals: [peer-to-peer, peer to peer, p2p]
+  - text: The diagnosis itself isn't settled yet (workup in progress).
+    signals: [rule out, r/o, workup pending, suspected]
+    ask: Is the diagnosis confirmed in the chart, or still being worked up?
+
+fit_rules:
+  - type: one_of
+    path: request_type
+    values: [initial, appeal]
+    severity: block
+    message: request_type must be "initial" or "appeal"
+
+inputs:
+  - id: request_type
+    label: Request type (initial or appeal)
+    required: true
+    if_missing: block
+    how_to_check: Initial if nothing's been submitted; appeal if you have a denial letter.
+  - id: payer
+    label: Payer and plan
+    required: true
+    if_missing: block
+    how_to_check: From the benefits check. Commercial, Medicare Advantage and Medicaid plans have different criteria.
+  - id: member_id
+    label: Member ID
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Copy from the insurance card on file, never from memory or an old case.
+  - id: patient.name
+    label: Patient name
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Must match the name on the insurance card exactly.
+  - id: prescriber.name
+    label: Prescriber (who will sign)
+    required: true
+    if_missing: block
+    how_to_check: The clinician who will review and sign. No signer, no letter.
+  - id: drug.name
+    label: Drug requested (name, dose, frequency)
+    required: true
+    if_missing: block
+    how_to_check: Match the prescription exactly, including the biosimilar name if one is prescribed.
+  - id: drug.code
+    label: Drug code (HCPCS J-code for medical benefit, or NDC for pharmacy benefit)
+    required: false
+    how_to_check: Medical-benefit drugs need the J-code; pharmacy-benefit drugs usually go by NDC.
+    checks:
+      - type: pattern
+        pattern: '(J\d{4}|\d{4,5}-\d{3,4}-\d{1,2})'
+        message: Doesn't look like a J-code or NDC
+  - id: diagnosis.description
+    label: Diagnosis in words
+    required: true
+    if_missing: block
+    how_to_check: From the assessment section of the most recent note.
+  - id: diagnosis.icd10
+    label: ICD-10 code
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: From the clinic's coding on the note or claim. Never pick a code from the description yourself; the specificity (e.g. seropositive vs unspecified RA) changes coverage.
+    checks:
+      - type: pattern
+        pattern: '[A-TV-Z][0-9][0-9AB](\.[0-9A-TV-Z]{1,4})?'
+        message: Doesn't look like an ICD-10 code
+  - id: severity
+    label: Severity measures (e.g. BSA and PASI, DAS28, monthly migraine days)
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Use the scored measure from the note, with its date. Payers want numbers, not "severe".
+  - id: step_therapy
+    label: Drugs already tried, each with start date, end date, outcome and source
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Check the chart and the pharmacy fill history. If they disagree, don't pick one; record both with their source.
+    example:
+      - {drug: methotrexate, start: "2026-01-05", end: "2026-04-27", outcome: inadequate response, source: clinic note 2026-04-27, confirmed: true}
+  - id: payer_criteria
+    label: The payer's written criteria for this drug, if you have them
+    required: false
+    how_to_check: From the payer's drug policy. Paste the step-therapy and severity lines.
+  - id: denial_reason
+    label: Denial reason, quoted from the denial letter (appeals only)
+    required: false
+    how_to_check: Quote the letter word for word. The appeal answers that sentence and nothing else.
+    checks: []
+
+rules:
+  - type: required_if
+    path: denial_reason
+    when: {path: request_type, equals: appeal}
+    severity: block
+    message: An appeal needs the denial reason quoted from the denial letter.
+  - type: date_order
+    list: step_therapy
+    key: drug
+    start: start
+    end: end
+    severity: warn
+  - type: no_conflicting_dates
+    list: step_therapy
+    key: drug
+    start: start
+    end: end
+    severity: warn
+  - type: min_duration_days
+    list: step_therapy
+    key: drug
+    start: start
+    end: end
+    days: 84
+    severity: warn
+    message: Shorter than the 12 weeks many specialty-drug policies expect, unless stopped for intolerance (check this payer's policy)
+  - type: unconfirmed_items
+    list: step_therapy
+    key: drug
+    flag: confirmed
+    severity: warn
+
+output:
+  description: >-
+    A letter addressed to the payer's utilization management team with: the exact request up front, the
+    clinical picture with scored severity, medical necessity tied to the payer's criteria or guidelines, the
+    step-therapy history, the requested action, a signature block, and a closing list of facts to confirm.
+  checklist:
+    - id: request_named
+      text: The drug requested is named exactly as in the inputs
+      auto: {type: mentions_input, path: drug.name}
+    - id: no_invented_codes
+      text: Every ICD-10 or J-code in the letter appears in the inputs (nothing invented)
+      auto: {type: codes_from_inputs_only, patterns: ['\b[A-TV-Z][0-9][0-9AB]\.[0-9A-TV-Z]{1,4}\b', '\bJ\d{4}\b']}
+    - id: step_history
+      text: The letter has a prior-treatments / step-therapy section
+      auto: {type: has_text, pattern: '(prior treatments|step[- ]therapy)'}
+    - id: appeal_quotes_denial
+      text: For an appeal, the denial reason is quoted back word for word
+      auto: {type: quotes_input, path: denial_reason, min_chars: 25}
+    - id: missing_marked
+      text: Anything missing from the inputs is marked to confirm, not filled in
+      auto: {type: flags_missing_inputs, paths: [member_id, patient.name, diagnosis.icd10, severity, step_therapy]}
+    - id: confirm_list
+      text: Ends with a list of facts to confirm before sending
+      auto: {type: has_text, pattern: 'facts to confirm'}
+    - id: signature
+      text: Has a signature block and a reminder that the prescriber reviews and signs
+      auto: {type: has_text, pattern: '(signature|sign(ed)? by)'}
+    - id: necessity_argued
+      text: Medical necessity is tied to the payer's criteria or recognised guidelines, not just asserted
+    - id: conflicts_not_resolved_silently
+      text: Where sources disagreed (e.g. trial dates), the letter doesn't state either version as fact; it flags it
+    - id: no_invented_facts
+      text: No dates, scores, doses or history appear that aren't in the inputs
+    - id: readable
+      text: The patient-specific argument is easy to find; no boilerplate burying it
+
+human_judgment:
+  - The prescriber confirms the diagnosis, severity and dose, and signs. The letter is a draft until then.
+  - When the chart and the pharmacy history disagree, a person finds out which is right (call the clinic, check fill records). The workflow only flags it.
+  - Whether this case actually meets this payer's policy, and whether to send now or wait for missing records.
+  - Whether to ask for an expedited review.
+  - Anything the patient or a teammate reported that isn't in the chart stays out of the letter until it's documented.
+
+examples:
+  - name: Atopic dermatitis, dupilumab, initial request (clean)
+    input: examples/01-dupilumab-initial/input.json
+    output: examples/01-dupilumab-initial/output.md
+  - name: Crohn's disease, vedolizumab, appeal of a step-therapy denial
+    input: examples/02-vedolizumab-appeal/input.json
+    output: examples/02-vedolizumab-appeal/output.md
+    notes: Shows the denial quoted and answered point by point.
+  - name: Chronic migraine, galcanezumab, ICD-10 code and severity missing
+    input: examples/03-galcanezumab-missing-code/input.json
+    output: examples/03-galcanezumab-missing-code/output.md
+    notes: Awkward case. The letter keeps a placeholder instead of guessing a code.
+
+author_context: |
+  I use this for the specialty-drug requests that come back to us with "clinicals needed", mostly derm, GI
+  and rheum biologics. Three things the skill alone doesn't teach a new teammate:
+  - Get the step-therapy dates from two places, the chart and the fill history. They disagree more often
+    than you'd think, and payers check fills. If they disagree, don't pick; flag both and ask the clinic.
+  - A short trial isn't automatically a failure to meet criteria. If the drug was stopped for intolerance,
+    say so with the documented reason; most policies accept documented intolerance.
+  - Never let the model choose an ICD-10 code from a description. RA alone has a dozen codes and the
+    specific one decides coverage. Missing code = placeholder + confirm with the clinic.
+  The letter is always a draft for the prescriber. I read it against the checklist before I send it to them.
+  (Synthetic context written for the Forus take-home prototype.)

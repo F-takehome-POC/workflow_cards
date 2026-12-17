@@ -1,0 +1,18 @@
+{
+  "_note": "Synthetic case. Inputs as the operator's Claude extracted them from case-notes.md. It did not pick an ICD-10 code and kept both methotrexate date ranges with their sources.",
+  "request_type": "initial",
+  "payer": "Cedar Valley Health Plan, commercial PPO (fictional)",
+  "member_id": "CVH-2290184",
+  "patient": {"name": "Alex Moreno (synthetic)"},
+  "prescriber": {"name": "Dr. Ben Adeyemi, MD, Rheumatology (fictional)"},
+  "drug": {"name": "adalimumab-adaz 40 mg", "dose": "40 mg subcutaneously every 2 weeks"},
+  "diagnosis": {"description": "Seropositive rheumatoid arthritis, multiple joints, active"},
+  "severity": "DAS28-CRP 5.4 (note 2026-11-18)",
+  "step_therapy": [
+    {"drug": "methotrexate", "start": "2026-02-10", "end": "2026-06-01", "outcome": "stopped for GI intolerance (nausea) and ALT 2x upper limit of normal", "source": "clinic note 2026-11-18", "confirmed": true},
+    {"drug": "methotrexate", "start": "2026-04-08", "end": "2026-06-03", "outcome": "fills stop after 2026-05-06 (28-day supply)", "source": "pharmacy fill history", "confirmed": true},
+    {"drug": "hydroxychloroquine 200 mg twice daily", "start": "2026-06-15", "end": "2026-10-30", "outcome": "inadequate response", "source": "clinic note 2026-11-18; fills match", "confirmed": true},
+    {"drug": "sulfasalazine", "outcome": "unknown", "source": "teammate relaying a patient phone call (Slack 2026-12-16)", "confirmed": false}
+  ],
+  "payer_criteria": "Moderately to severely active RA after at least 3 months of methotrexate, unless methotrexate is contraindicated or not tolerated, plus at least one other conventional DMARD."
+}

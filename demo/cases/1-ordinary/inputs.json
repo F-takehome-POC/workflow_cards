@@ -1,0 +1,17 @@
+{
+  "_note": "Synthetic case. Inputs as the operator's Claude extracted them from case-notes.md.",
+  "request_type": "initial",
+  "payer": "Northwind Health Plan, commercial PPO (fictional)",
+  "member_id": "NWH-0081132",
+  "patient": {"name": "Morgan Lee (synthetic)"},
+  "prescriber": {"name": "Dr. Hana Sato, MD, Dermatology (fictional)"},
+  "drug": {"name": "risankizumab-rzaa 150 mg", "dose": "150 mg subcutaneously at weeks 0 and 4, then every 12 weeks"},
+  "diagnosis": {"description": "Plaque psoriasis", "icd10": "L40.0"},
+  "severity": "BSA 15%, PASI 14, DLQI 16 (visit 2026-11-10); scalp, both elbows and knees",
+  "step_therapy": [
+    {"drug": "clobetasol 0.05% ointment", "start": "2025-10-01", "end": "2026-01-10", "outcome": "inadequate response", "source": "clinic notes", "confirmed": true},
+    {"drug": "methotrexate 15 mg weekly", "start": "2026-01-12", "end": "2026-05-18", "outcome": "inadequate response at 16 weeks", "source": "clinic notes; matches pharmacy fills", "confirmed": true},
+    {"drug": "NB-UVB phototherapy 3x weekly", "start": "2026-05-26", "end": "2026-09-01", "outcome": "inadequate response", "source": "clinic notes", "confirmed": true}
+  ],
+  "payer_criteria": "Moderate-to-severe plaque psoriasis (BSA >= 10% or PASI >= 10) after inadequate response to at least one conventional systemic therapy or phototherapy."
+}

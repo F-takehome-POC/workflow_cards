@@ -1,0 +1,544 @@
+"""Workflow cards: the logic behind the MCP tools.
+
+Kept separate from the MCP wiring so it can be tested, scripted, or put behind a
+different interface (Slack bot, internal web page) without change.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from . import checks as C
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "spec" / "workflow-card.schema.json"
+CARD_FILE = "workflow-card.yaml"
+
+
+def home() -> Path:
+    """Where the registry lives. Defaults to the repo's own registry/ folder."""
+    return Path(os.environ.get("WORKFLOW_CARDS_HOME", ROOT / "registry"))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ================================================================ cards
+
+def load_card_text(text: str) -> dict:
+    card = yaml.safe_load(text)
+    if not isinstance(card, dict):
+        raise ValueError("Card must be a YAML mapping.")
+    return card
+
+
+def validate_card(card: dict) -> list[str]:
+    errors: list[str] = []
+    try:
+        import jsonschema  # optional
+        schema = json.loads(SPEC.read_text())
+        v = jsonschema.Draft202012Validator(schema)
+        for e in sorted(v.iter_errors(card), key=lambda e: list(e.path)):
+            where = "/".join(str(p) for p in e.path) or "(card)"
+            errors.append(f"{where}: {e.message}")
+    except ImportError:
+        schema = json.loads(SPEC.read_text())
+        for key in schema["required"]:
+            if key not in card:
+                errors.append(f"(card): '{key}' is a required property")
+    ids = [i.get("id") for i in card.get("inputs", [])]
+    dupes = [i for i, n in Counter(ids).items() if n > 1]
+    if dupes:
+        errors.append(f"inputs: duplicate ids {dupes}")
+    return errors
+
+
+def index_path() -> Path:
+    return home() / "index.json"
+
+
+def load_index() -> dict:
+    p = index_path()
+    if p.exists():
+        return json.loads(p.read_text())
+    return {"workflows": {}}
+
+
+def save_index(idx: dict) -> None:
+    index_path().parent.mkdir(parents=True, exist_ok=True)
+    index_path().write_text(json.dumps(idx, indent=2) + "\n")
+
+
+def card_cache_path(wid: str) -> Path:
+    return home() / "cards" / f"{wid}.yaml"
+
+
+def get_card(wid: str) -> dict:
+    p = card_cache_path(wid)
+    if not p.exists():
+        known = ", ".join(sorted(load_index()["workflows"])) or "none"
+        raise KeyError(f"No workflow '{wid}'. Known: {known}")
+    return load_card_text(p.read_text())
+
+
+def register(card: dict, repo_url: str, repo_dir: str | None = None) -> None:
+    idx = load_index()
+    idx["workflows"][card["id"]] = {
+        "name": card["name"],
+        "summary": card["summary"],
+        "repo": repo_url,
+        "payload_type": card["payload"]["type"],
+        "owner": card["owner"].get("name"),
+        "status": card.get("status", "draft"),
+        "registered_at": idx["workflows"].get(card["id"], {}).get("registered_at", _now()),
+        "updated_at": _now(),
+    }
+    save_index(idx)
+    card_cache_path(card["id"]).parent.mkdir(parents=True, exist_ok=True)
+    card_cache_path(card["id"]).write_text(yaml.safe_dump(card, sort_keys=False, allow_unicode=True, width=100))
+
+
+# ================================================================ search (BM25 over cards)
+
+def _tokens(text: str) -> list[str]:
+    stop = {"the", "a", "an", "and", "or", "to", "of", "for", "in", "on", "is", "it", "this", "that", "with", "be", "when", "use", "you", "your", "are", "as", "by", "at", "from", "not", "i", "my", "we"}
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in stop and len(t) > 1]
+
+
+def _card_doc(card: dict) -> str:
+    parts = [card["name"], card["name"], card["summary"], " ".join(card.get("tags", [])) * 2]
+    parts += [c["text"] for c in card.get("use_when", [])]
+    parts += [i["label"] for i in card.get("inputs", [])]
+    parts += [card["output"]["description"]]
+    return " ".join(parts)
+
+
+def search(query: str, limit: int = 5) -> list[dict]:
+    idx = load_index()["workflows"]
+    docs = {}
+    for wid in idx:
+        try:
+            docs[wid] = _tokens(_card_doc(get_card(wid)))
+        except KeyError:
+            continue
+    if not docs:
+        return []
+    q = _tokens(query)
+    n = len(docs)
+    avg = sum(len(d) for d in docs.values()) / n
+    df = Counter(t for d in docs.values() for t in set(d))
+    usage = usage_stats()
+    results = []
+    for wid, toks in docs.items():
+        tf = Counter(toks)
+        score, hits = 0.0, []
+        for t in q:
+            if t not in tf:
+                continue
+            idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+            score += idf * tf[t] * 2.2 / (tf[t] + 1.2 * (0.25 + 0.75 * len(toks) / avg))
+            hits.append(t)
+        if score > 0:
+            u = usage.get(wid, {})
+            results.append({
+                "id": wid,
+                "name": idx[wid]["name"],
+                "summary": idx[wid]["summary"],
+                "repo": idx[wid]["repo"],
+                "status": idx[wid]["status"],
+                "matched_terms": sorted(set(hits)),
+                "relevance": round(score, 2),
+                "track_record": f"{u.get('worked', 0)} worked, {u.get('partly', 0)} partly, {u.get('did_not_work', 0)} didn't, of {u.get('served', 0)} uses",
+            })
+    results.sort(key=lambda r: -r["relevance"])
+    return results[:limit]
+
+
+# ================================================================ teammate side
+
+def check_case(wid: str, inputs: dict, case_notes: str = "") -> dict:
+    """Before running: does this case fit, and are the inputs complete and consistent?"""
+    card = get_card(wid)
+    findings: list[dict] = []
+
+    # 1. deterministic fit rules
+    for rule in card.get("fit_rules", []):
+        findings += [dict(f, stage="fit") for f in C.run_input_check(rule, inputs)]
+
+    # 2. do-not-use signals in the notes
+    notes_low = (case_notes or "").lower() + " " + " ".join(C.all_strings(inputs)).lower()
+    fit_questions = []
+    for crit in card["do_not_use_when"]:
+        hit = [s for s in crit.get("signals", []) if re.search(r"\b" + re.escape(s.lower()) + r"\b", notes_low)]
+        if hit:
+            findings.append(C.finding("fit_warning", "do_not_use_when", f"Case mentions {hit}, which suggests: \"{crit['text']}\"", "block" if crit.get("hard") else "warn", stage="fit"))
+        if crit.get("ask"):
+            fit_questions.append({"criterion": crit["text"], "ask": crit["ask"], "signal_found": bool(hit)})
+    for crit in card["use_when"]:
+        if crit.get("ask"):
+            fit_questions.append({"criterion": crit["text"], "ask": crit["ask"], "signal_found": None})
+
+    # 3. inputs
+    for spec in card["inputs"]:
+        present = bool(C.get_values(inputs, spec["id"]))
+        if spec.get("required") and not present:
+            sev = "block" if spec.get("if_missing", "block") == "block" else "warn"
+            findings.append(C.finding("missing", "required", f"Missing: {spec['label']}. {spec['how_to_check']}", sev, path=spec["id"], stage="inputs",
+                                      handling="do not run" if sev == "block" else "run, and the output must mark it to confirm"))
+        if present:
+            for chk in spec.get("checks", []):
+                findings += [dict(f, stage="inputs") for f in C.run_input_check(chk, inputs, spec["id"])]
+    for rule in card.get("rules", []):
+        findings += [dict(f, stage="inputs") for f in C.run_input_check(rule, inputs)]
+
+    known = {s["id"] for s in card["inputs"]}
+    extra = sorted(k for k in inputs if k not in known and not k.startswith("_") and not any(s.startswith(k + ".") for s in known))
+
+    blocking = [f for f in findings if f["severity"] == "block"]
+    verdict = "blocked" if blocking else ("ready_with_gaps" if findings else "ready")
+    log_use(wid, "checked", verdict=verdict)
+    return {
+        "workflow": wid,
+        "verdict": verdict,
+        "what_that_means": {
+            "ready": "Inputs are complete and consistent. Run it.",
+            "ready_with_gaps": "You can run it, but the findings below must show up in the output as items to confirm, and someone has to resolve them before anything is sent.",
+            "blocked": "Don't run it yet. Fix the blocking findings first, or pick a different workflow.",
+        }[verdict],
+        "findings": findings,
+        "fit_questions_for_operator": fit_questions,
+        "inputs_not_on_card": extra,
+        "how_to_run": card["payload"]["how_to_run"],
+        "carry_into_the_run": [f["message"] for f in findings if f["kind"] in {"conflict", "missing", "unconfirmed", "warning"}],
+    }
+
+
+def grade_output(wid: str, inputs: dict, output: str) -> dict:
+    """After running: grade the output against the card's checklist."""
+    card = get_card(wid)
+    auto, judge = [], []
+    for item in card["output"]["checklist"]:
+        if item.get("auto"):
+            ok, evidence = C.run_output_check(item["auto"], inputs, output)
+            auto.append({"id": item["id"], "check": item["text"], "result": "pass" if ok else "fail", "evidence": evidence})
+        else:
+            judge.append({"id": item["id"], "check": item["text"], "how": "Judge pass/fail and quote the line of the output that shows it. If you can't quote it, it fails."})
+    fails = [a for a in auto if a["result"] == "fail"]
+    log_use(wid, "graded", auto_fails=len(fails))
+    return {
+        "workflow": wid,
+        "machine_checks": auto,
+        "machine_verdict": "fail" if fails else "pass",
+        "for_you_to_judge": judge,
+        "still_needs_a_person": card["human_judgment"],
+        "next": "Show the operator the failures first, then the judged items, then the human-judgment list. After they've used it, call report_use with how it went.",
+    }
+
+
+def run_examples(card: dict, base: Path) -> list[dict]:
+    """The card's three examples are its regression tests: every example output must pass
+    the card's own machine checks against its example input."""
+    results = []
+    for ex in card["examples"]:
+        try:
+            inp_raw = (base / ex["input"]).read_text()
+            inputs = json.loads(inp_raw) if ex["input"].endswith(".json") else {"text": inp_raw}
+            out = (base / ex["output"]).read_text()
+        except FileNotFoundError as e:
+            results.append({"example": ex["name"], "result": "fail", "detail": f"file not found: {e.filename}"})
+            continue
+        fails = []
+        for item in card["output"]["checklist"]:
+            if item.get("auto"):
+                ok, ev = C.run_output_check(item["auto"], inputs, out)
+                if not ok:
+                    fails.append(f"{item['id']}: {ev}")
+        results.append({"example": ex["name"], "result": "pass" if not fails else "fail", "detail": fails or "all machine checks pass"})
+    return results
+
+
+# ================================================================ usage + leaderboard
+
+def usage_path() -> Path:
+    return home() / "usage.jsonl"
+
+
+def log_use(wid: str, event: str, **data: Any) -> None:
+    if os.environ.get("WORKFLOW_CARDS_NO_LOG"):
+        return
+    usage_path().parent.mkdir(parents=True, exist_ok=True)
+    with usage_path().open("a") as f:
+        f.write(json.dumps({"ts": _now(), "workflow": wid, "event": event, **data}) + "\n")
+
+
+def report_use(wid: str, outcome: str, note: str = "", operator: str = "") -> dict:
+    if outcome not in {"worked", "partly", "did_not_work"}:
+        raise ValueError("outcome must be worked, partly or did_not_work")
+    get_card(wid)
+    log_use(wid, "reported", outcome=outcome, note=note[:500], operator=operator or None)
+    return {"recorded": True, "workflow": wid, "outcome": outcome, "leaderboard_now": leaderboard()[:5]}
+
+
+def usage_stats() -> dict[str, dict]:
+    stats: dict[str, dict] = {}
+    if not usage_path().exists():
+        return stats
+    for line in usage_path().read_text().splitlines():
+        if not line.strip():
+            continue
+        e = json.loads(line)
+        s = stats.setdefault(e["workflow"], {"served": 0, "checked": 0, "graded": 0, "worked": 0, "partly": 0, "did_not_work": 0, "last_used": None, "notes": []})
+        if e["event"] == "served":
+            s["served"] += 1
+        elif e["event"] == "checked":
+            s["checked"] += 1
+        elif e["event"] == "graded":
+            s["graded"] += 1
+        elif e["event"] == "reported":
+            s[e["outcome"]] += 1
+            if e.get("note"):
+                s["notes"].append(e["note"])
+        s["last_used"] = e["ts"]
+    return stats
+
+
+def leaderboard() -> list[dict]:
+    """Ranked by what teammates report back, not by stars or views.
+
+    score = worked + 0.5 * partly - did_not_work, ties broken by times served."""
+    idx = load_index()["workflows"]
+    stats = usage_stats()
+    rows = []
+    for wid, meta in idx.items():
+        s = stats.get(wid, {})
+        reports = s.get("worked", 0) + s.get("partly", 0) + s.get("did_not_work", 0)
+        rows.append({
+            "id": wid, "name": meta["name"], "repo": meta["repo"], "owner": meta["owner"], "status": meta["status"],
+            "served": s.get("served", 0), "reports": reports,
+            "worked": s.get("worked", 0), "partly": s.get("partly", 0), "did_not_work": s.get("did_not_work", 0),
+            "worked_rate": f"{round(100 * s.get('worked', 0) / reports)}%" if reports else "no reports yet",
+            "score": s.get("worked", 0) + 0.5 * s.get("partly", 0) - s.get("did_not_work", 0),
+            "last_used": s.get("last_used"),
+        })
+    rows.sort(key=lambda r: (-r["score"], -r["served"], r["name"]))
+    return rows
+
+
+def write_leaderboard(out_dir: Path = ROOT) -> list[Path]:
+    rows = leaderboard()
+    md = ["# Workflow leaderboard", "", "Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), then by times served. Stars and page views don't count.", "",
+          "| # | Workflow | Owner | Served | Worked | Partly | Didn't | Score |", "|---|---|---|---|---|---|---|---|"]
+    for i, r in enumerate(rows, 1):
+        md.append(f"| {i} | [{r['name']}]({r['repo']}) | {r['owner']} | {r['served']} | {r['worked']} | {r['partly']} | {r['did_not_work']} | {r['score']:g} |")
+    md += ["", f"_Generated {_now()} from `registry/usage.jsonl`._", ""]
+    p_md = out_dir / "LEADERBOARD.md"
+    p_md.write_text("\n".join(md))
+
+    trs = "\n".join(
+        f"<tr><td>{i}</td><td><a href=\"{r['repo']}\">{r['name']}</a><div class=s>{r['status']}</div></td><td>{r['owner']}</td><td>{r['served']}</td>"
+        f"<td>{r['worked']}</td><td>{r['partly']}</td><td>{r['did_not_work']}</td><td><b>{r['score']:g}</b></td></tr>"
+        for i, r in enumerate(rows, 1))
+    html = f"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Workflow leaderboard</title>
+<style>body{{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;color:#1d1d1f}}
+table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid #e5e5e5}}
+th{{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666}}.s{{font-size:12px;color:#888}}a{{color:#0a58ca;text-decoration:none}}
+p{{color:#555}}</style>
+<h1>Workflow leaderboard</h1>
+<p>Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), then by times served. Stars and page views don't count.</p>
+<table><tr><th>#</th><th>Workflow</th><th>Owner</th><th>Served</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Score</th></tr>
+{trs}</table><p class=s>Generated {_now()}.</p></html>
+"""
+    p_html = out_dir / "leaderboard.html"
+    p_html.write_text(html)
+    return [p_md, p_html]
+
+
+# ================================================================ author side: publish
+
+INTERVIEW = """You are helping the author package a workflow so a teammate who has never seen it can use it safely.
+Interview the author, one or two questions at a time. Fill what you already know from this conversation
+(the author's own prompts, files and corrections are the best context you have: dump it into author_context).
+
+Ask about:
+1. The job: what recurring task does this do, for whom, and what does "done" look like?
+2. When to use it, and when NOT to (the cases where it looks like it applies but doesn't). For each "not",
+   what words in a case would tip a teammate off? (these become `signals`)
+3. Inputs: every input it needs, where a teammate finds each one, and how they'd check it by hand.
+   Which missing inputs should stop the run, and which can be marked "to confirm"?
+4. What goes wrong: inputs that tend to conflict, shortcuts people take, the mistakes you've caught.
+5. Output: what a good output contains, and how you'd check it in 30 seconds. Which checks are mechanical
+   (a section exists, no code appears that wasn't in the inputs) and which need judgment?
+6. What must stay with a person, and why.
+7. Three real-shaped examples (synthetic data only): the input you'd give and the output you'd accept.
+   These become the workflow's regression tests, so pick one plain case and at least one awkward one.
+8. The payload itself: what it is (prompt, Claude skill, Python, a whole app), how to run it, what it needs,
+   and its license if it came from someone else.
+
+Then call stage_workflow with the card and the payload path. Fix whatever it reports, and only call
+publish_workflow after the author has read the README preview and said yes."""
+
+
+def detect_payload(path: Path) -> dict:
+    if path.is_file():
+        kind = "claude-skill" if path.name == "SKILL.md" else ("python" if path.suffix == ".py" else "prompt")
+        return {"type": kind, "entrypoint": path.name}
+    files = [p for p in path.rglob("*") if p.is_file() and ".git" not in p.parts]
+    names = {p.name for p in files}
+    if "SKILL.md" in names:
+        return {"type": "claude-skill", "entrypoint": "SKILL.md", "files": len(files)}
+    if {"package.json"} & names or ({"pyproject.toml", "requirements.txt"} & names and len(files) > 5):
+        return {"type": "codebase", "entrypoint": "README.md" if "README.md" in names else "", "files": len(files)}
+    if any(p.suffix == ".py" for p in files):
+        return {"type": "python", "entrypoint": next(p.name for p in files if p.suffix == ".py"), "files": len(files)}
+    if any(p.suffix == ".ipynb" for p in files):
+        return {"type": "notebook", "files": len(files)}
+    return {"type": "prompt" if all(p.suffix in {".md", ".txt"} for p in files) else "other", "files": len(files)}
+
+
+def start_publish(payload_path: str = "") -> dict:
+    template = (ROOT / "spec" / "card-template.yaml").read_text()
+    detected = detect_payload(Path(payload_path).expanduser()) if payload_path else None
+    return {"interview_for_the_author": INTERVIEW, "detected_payload": detected, "card_template": template,
+            "schema": str(SPEC), "rule": "The card is a separate file from the payload. Never rewrite the payload to fit the card."}
+
+
+def staging_root() -> Path:
+    return Path(os.environ.get("WORKFLOW_CARDS_STAGING", Path.home() / ".workflow-cards" / "staging"))
+
+
+def render_readme(card: dict) -> str:
+    L = [f"# {card['name']}", "", f"> {card['summary']}", ""]
+    L += [f"**Owner:** {card['owner'].get('name')}" + (f" · **Team:** {card['owner']['team']}" if card['owner'].get('team') else "") + f" · **Status:** {card.get('status', 'draft')} · **Payload:** {card['payload']['type']} in [`{card['payload']['path']}`]({card['payload']['path']})", ""]
+    L += ["This README is generated from [`workflow-card.yaml`](workflow-card.yaml), the front page that sits beside the payload. "
+          "If you use the [workflow-cards MCP](https://github.com/F-takehome-POC/workflow_cards), your Claude reads the card for you: it checks a case fits, checks your inputs, and grades the output.", ""]
+    L += ["## Use it when", ""] + [f"- {c['text']}" for c in card["use_when"]] + [""]
+    L += ["## Don't use it when", ""] + [f"- {c['text']}" for c in card["do_not_use_when"]] + [""]
+    L += ["## What to give it", "", "| Input | Needed? | How to check it |", "|---|---|---|"]
+    for i in card["inputs"]:
+        need = ("Required" if i.get("required") else "Optional") + (" (mark to confirm if missing)" if i.get("required") and i.get("if_missing") == "mark_to_confirm" else "")
+        L.append(f"| {i['label']} | {need} | {i['how_to_check']} |")
+    L += ["", "## How to run it", "", card["payload"]["how_to_run"].strip(), ""]
+    if card["payload"].get("requires"):
+        L += ["Needs: " + ", ".join(card["payload"]["requires"]), ""]
+    L += ["## How to judge the output", "", card["output"]["description"].strip(), ""]
+    L += [f"- [ ] {c['text']}" + (" _(machine-checked)_" if c.get("auto") else "") for c in card["output"]["checklist"]] + [""]
+    L += ["## Still needs a person", ""] + [f"- {h}" for h in card["human_judgment"]] + [""]
+    L += ["## Examples", "", "These are also the workflow's tests: each example output must pass the machine checks above.", ""]
+    L += [f"- **{e['name']}**: [input]({e['input']}) → [output]({e['output']})" + (f". {e['notes']}" if e.get("notes") else "") for e in card["examples"]] + [""]
+    if card.get("author_context"):
+        L += ["## From the author", "", card["author_context"].strip(), ""]
+    if card["payload"].get("attribution") or card["payload"].get("license"):
+        L += ["## License and credit", ""]
+        if card["payload"].get("attribution"):
+            L += [card["payload"]["attribution"].strip(), ""]
+        if card["payload"].get("license"):
+            L += [f"Payload license: {card['payload']['license']}. See `{card['payload']['path']}LICENSE` where present.", ""]
+    return "\n".join(L)
+
+
+def stage(card_yaml: str, payload_path: str, examples: list[dict] | None = None) -> dict:
+    """Assemble a repo folder: card + generated README + untouched payload + examples.
+    Validates, scrubs and runs the examples as tests."""
+    card = load_card_text(card_yaml)
+    errors = validate_card(card)
+    if errors and "id" not in card:
+        return {"ok": False, "errors": errors}
+    dest = staging_root() / card["id"]
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    src = Path(payload_path).expanduser()
+    pdest = dest / card["payload"]["path"].rstrip("/")
+    if src.is_dir():
+        shutil.copytree(src, pdest, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".env", "*.pem", "*.key"))
+    elif src.is_file():
+        pdest.mkdir(parents=True)
+        shutil.copy2(src, pdest / src.name)
+    else:
+        errors.append(f"payload_path not found: {payload_path}")
+    for ex in examples or []:
+        for key in ("input", "output"):
+            p = dest / ex[key + "_path"] if ex.get(key + "_path") else None
+            if p and ex.get(key + "_text") is not None:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(ex[key + "_text"])
+    (dest / CARD_FILE).write_text(card_yaml)
+    readme = render_readme(card)
+    (dest / "README.md").write_text(readme)
+
+    texts = {str(p.relative_to(dest)): p.read_text(errors="ignore") for p in dest.rglob("*") if p.is_file() and p.stat().st_size < 2_000_000}
+    scrub_hits = C.scrub(texts)
+    eval_results = run_examples(card, dest)
+    ok = not errors and not scrub_hits and all(r["result"] == "pass" for r in eval_results)
+    return {"ok": ok, "staged_at": str(dest), "errors": errors, "possible_secrets_or_identifiers": scrub_hits,
+            "examples_as_tests": eval_results, "readme_preview": readme,
+            "next": "Show the author the README preview and any problems. Publish only after they say yes." if ok else "Fix the problems above, then stage again."}
+
+
+def publish(wid: str, visibility: str = "", backend: str = "github", owner: str = "") -> dict:
+    """Create the workflow's own repo from the staged folder and register it.
+
+    backend=github creates (or updates) <owner>/<id> through the GitHub REST API with the token in
+    WORKFLOW_CARDS_GITHUB_TOKEN or ~/.workflow-cards/config.json. No gh CLI, no clicking.
+    backend=local is the dry run: the staged folder becomes a local git repo and is registered by its path."""
+    from . import github as G
+
+    dest = staging_root() / wid
+    if not (dest / CARD_FILE).exists():
+        return {"ok": False, "error": f"Nothing staged for {wid}. Call stage_workflow first."}
+    card = load_card_text((dest / CARD_FILE).read_text())
+    recheck = run_examples(card, dest)
+    hits = C.scrub({str(p.relative_to(dest)): p.read_text(errors="ignore") for p in dest.rglob("*") if p.is_file() and ".git" not in p.parts})
+    if validate_card(card) or hits or any(r["result"] != "pass" for r in recheck):
+        return {"ok": False, "error": "Card is invalid, an example fails its checks, or something looks like a secret. Stage again."}
+
+    if backend == "local":
+        if shutil.which("git"):
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=dest, capture_output=True, text=True)
+            if not (dest / ".git").exists():
+                git("init", "-q", "-b", "main")
+            git("add", "-A")
+            if git("diff", "--cached", "--quiet").returncode != 0:
+                git("-c", "user.name=workflow-cards", "-c", "user.email=workflow-cards@localhost",
+                    "commit", "-q", "-m", f"Publish workflow: {card['name']}")
+        url, result = f"file://{dest}", {"action": "dry-run", "folder": str(dest)}
+    elif backend == "github":
+        cfg = G.config()
+        owner = owner or cfg.get("owner", "")
+        visibility = visibility or cfg["visibility"]
+        if visibility not in {"private", "public"}:
+            return {"ok": False, "error": "visibility must be private or public"}
+        if not owner:
+            return {"ok": False, "error": "No GitHub owner. Set WORKFLOW_CARDS_GITHUB_OWNER (the organization) or \"owner\" in ~/.workflow-cards/config.json."}
+        try:
+            gh = G.GitHub(cfg.get("token", ""), cfg["api"])
+            result = G.publish_folder(dest, card, owner, visibility, gh)
+        except G.GitHubError as e:
+            return {"ok": False, "error": str(e)}
+        url = result["repo"]
+    else:
+        return {"ok": False, "error": "backend must be github or local"}
+    register(card, url)
+    log_use(wid, "published", visibility=visibility or "local", backend=backend)
+    return {"ok": True, "repo": url, "registered_as": wid, **result}
+
+
+def serve(wid: str) -> dict:
+    card = get_card(wid)
+    meta = load_index()["workflows"][wid]
+    log_use(wid, "served")
+    return {"card": card, "repo": meta["repo"],
+            "next": "Ask the operator for the inputs on the card, then call check_case before running the payload."}

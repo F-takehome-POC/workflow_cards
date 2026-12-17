@@ -1,0 +1,18 @@
+{
+  "title": "Run 1: ordinary case (plaque psoriasis, risankizumab)",
+  "operator_ask": "Clinicals needed on a psoriasis PA from Riverbend Dermatology. Is there a shared workflow for writing the letter?",
+  "search_query": "prior auth letter biologic psoriasis clinicals needed",
+  "fit_answers": {
+    "Has the prescriber settled on this drug and dose, or is that still being decided?": "Settled. The prescription is in the referral.",
+    "Do you have the chart notes, or only what the patient or clinic told you by phone?": "Chart notes from the clinic.",
+    "Does this payer take a letter, or only its own ePA form? If ePA only, answer the form; this letter can still feed the free-text box.": "Northwind takes a letter by fax or portal.",
+    "Is the diagnosis confirmed in the chart, or still being worked up?": "Confirmed, coded L40.0."
+  },
+  "judged": [
+    {"id": "necessity_argued", "result": "pass", "quote": "This patient meets both parts: BSA 15% and PASI 14 are above the thresholds"},
+    {"id": "conflicts_not_resolved_silently", "result": "pass", "quote": "No conflicts were found. \"Pharmacy fill history matches these dates.\""},
+    {"id": "no_invented_facts", "result": "pass", "quote": "Every date, score and dose in the letter is in inputs.json; \"about 14 weeks\" is computed from 2026-05-26 to 2026-09-01."},
+    {"id": "readable", "result": "pass", "quote": "The request is the first sentence; the policy match is section 3."}
+  ],
+  "report": {"outcome": "worked", "note": "Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms."}
+}

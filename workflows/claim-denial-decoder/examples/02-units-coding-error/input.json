@@ -1,0 +1,7 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "payer": "Northwind Health Plan, commercial PPO (fictional)",
+  "denial_text": "Claim line 1 (J3380) is denied. Billed units exceed the maximum allowed units for this code per date of service. Remark code: units of service exceed allowable. You may request reconsideration or appeal within 60 days of this notice.",
+  "denial_date": "2026-11-02",
+  "claim_story": "Infusion center gave vedolizumab 300 mg IV on 2026-10-06. The claim billed 3000 units of J3380. J3380 is per 1 mg, so 300 mg is 300 units; the clinic's billing system added a zero. PA approval is on file for the date of service."
+}

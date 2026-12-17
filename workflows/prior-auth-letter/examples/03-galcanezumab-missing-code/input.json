@@ -1,0 +1,14 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "request_type": "initial",
+  "payer": "Lakeside Mutual, commercial HMO (fictional)",
+  "member_id": "LKM-5530921",
+  "patient": {"name": "Riley Tan (synthetic)"},
+  "prescriber": {"name": "Dr. Omar Haddad, MD, Neurology (fictional)"},
+  "drug": {"name": "galcanezumab 120 mg", "dose": "240 mg loading dose, then 120 mg monthly"},
+  "diagnosis": {"description": "Chronic migraine"},
+  "step_therapy": [
+    {"drug": "topiramate", "start": "2026-02-01", "end": "2026-05-10", "outcome": "stopped for cognitive side effects", "source": "clinic notes", "confirmed": true},
+    {"drug": "propranolol", "start": "2026-05-15", "end": "2026-08-20", "outcome": "inadequate response", "source": "clinic notes", "confirmed": true}
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "request_type": "initial",
+  "payer": "Northwind Health Plan, commercial PPO (fictional)",
+  "member_id": "NWH-0004417",
+  "patient": {
+    "name": "Jordan Ellery (synthetic)"
+  },
+  "prescriber": {
+    "name": "Dr. Amara Okafor, MD, Dermatology (fictional)"
+  },
+  "drug": {
+    "name": "dupilumab 300 mg",
+    "dose": "600 mg loading dose, then 300 mg subcutaneously every 2 weeks"
+  },
+  "diagnosis": {
+    "description": "Moderate-to-severe atopic dermatitis",
+    "icd10": "L20.89"
+  },
+  "severity": "BSA 22%, EASI 24, peak pruritus NRS 8/10 (clinic note 2026-10-14)",
+  "step_therapy": [
+    {
+      "drug": "triamcinolone 0.1% ointment",
+      "start": "2026-03-02",
+      "end": "2026-06-08",
+      "outcome": "inadequate response",
+      "source": "clinic notes",
+      "confirmed": true
+    },
+    {
+      "drug": "tacrolimus 0.1% ointment",
+      "start": "2026-06-08",
+      "end": "2026-09-14",
+      "outcome": "inadequate response, burning",
+      "source": "clinic notes",
+      "confirmed": true
+    }
+  ],
+  "payer_criteria": "Moderate-to-severe AD (BSA >= 10% or EASI >= 16) with inadequate response to a medium-to-high potency topical corticosteroid and a topical calcineurin inhibitor."
+}

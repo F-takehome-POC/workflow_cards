@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/F-takehome-POC/workflow_cards/spec/workflow-card.schema.json",
+  "title": "Workflow card",
+  "description": "The front page that sits beside any shared workflow payload. The payload can be anything (a prompt, a Claude skill, Python, a whole codebase); the card is what a teammate reads to decide whether to use it, what to give it, and how to judge what comes out.",
+  "type": "object",
+  "required": ["card_version", "id", "name", "summary", "owner", "payload", "use_when", "do_not_use_when", "inputs", "output", "human_judgment", "examples"],
+  "properties": {
+    "card_version": {"type": "string"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,60}$"},
+    "name": {"type": "string"},
+    "summary": {"type": "string", "description": "One or two sentences: what job this does for an operator."},
+    "owner": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {"name": {"type": "string"}, "team": {"type": "string"}, "contact": {"type": "string"}}
+    },
+    "status": {"enum": ["draft", "pilot", "trusted", "retired"]},
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "payload": {
+      "type": "object",
+      "required": ["type", "path", "how_to_run"],
+      "properties": {
+        "type": {"enum": ["prompt", "claude-skill", "python", "codebase", "notebook", "automation", "other"]},
+        "path": {"type": "string", "description": "Folder in the repo that holds the payload, untouched."},
+        "entrypoint": {"type": "string"},
+        "how_to_run": {"type": "string"},
+        "requires": {"type": "array", "items": {"type": "string"}},
+        "license": {"type": "string"},
+        "attribution": {"type": "string"}
+      }
+    },
+    "use_when": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/criterion"}},
+    "do_not_use_when": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/criterion"}},
+    "fit_rules": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "how_to_check"],
+        "properties": {
+          "id": {"type": "string"},
+          "label": {"type": "string"},
+          "required": {"type": "boolean"},
+          "if_missing": {"enum": ["block", "mark_to_confirm"], "description": "block = do not run; mark_to_confirm = run, but the output must flag it."},
+          "how_to_check": {"type": "string", "description": "What a careful teammate checks by hand."},
+          "example": {},
+          "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}}
+        }
+      }
+    },
+    "rules": {"type": "array", "description": "Checks across inputs, e.g. dates that disagree.", "items": {"$ref": "#/$defs/check"}},
+    "output": {
+      "type": "object",
+      "required": ["description", "checklist"],
+      "properties": {
+        "description": {"type": "string"},
+        "checklist": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "text"],
+            "properties": {
+              "id": {"type": "string"},
+              "text": {"type": "string"},
+              "auto": {"$ref": "#/$defs/check", "description": "Optional machine check. Items without one are judged by the operator's Claude, with a quote as evidence."}
+            }
+          }
+        }
+      }
+    },
+    "human_judgment": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "examples": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "input", "output"],
+        "properties": {"name": {"type": "string"}, "input": {"type": "string"}, "output": {"type": "string"}, "notes": {"type": "string"}}
+      }
+    },
+    "author_context": {"type": "string", "description": "The author's context dump: how they actually use it, what they watch for, what went wrong before."}
+  },
+  "$defs": {
+    "criterion": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": {"type": "string"},
+        "ask": {"type": "string", "description": "The question to put to the operator when the case doesn't settle it."},
+        "signals": {"type": "array", "items": {"type": "string"}, "description": "Words in case notes that suggest this criterion applies."}
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"type": "string"}},
+      "additionalProperties": true
+    }
+  }
+}

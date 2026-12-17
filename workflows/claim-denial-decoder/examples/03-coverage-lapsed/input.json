@@ -1,0 +1,7 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "payer": "Lakeside Mutual, commercial HMO (fictional)",
+  "denial_text": "This claim is denied because the member was not eligible for coverage on the date of service. Coverage terminated on 2026-08-31. You may appeal within 180 days if you believe this is in error.",
+  "denial_date": "2026-10-20",
+  "claim_story": "Patient filled adalimumab on 2026-09-12. Patient changed jobs and their Lakeside coverage ended 2026-08-31. New employer coverage with another plan started 2026-09-15. No COBRA election on file."
+}

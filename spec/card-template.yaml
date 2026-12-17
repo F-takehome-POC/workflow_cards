@@ -1,0 +1,53 @@
+card_version: "0.1"
+id: short-kebab-name            # becomes the repo name
+name: What it does, in plain words
+summary: One or two sentences on the job it does for an operator.
+owner: {name: Who wrote it, team: Their team}
+status: draft                   # draft | pilot | trusted | retired
+tags: [words, a teammate, would, search for]
+
+payload:                        # the workflow itself, copied untouched into payload/
+  type: prompt                  # prompt | claude-skill | python | codebase | notebook | automation | other
+  path: payload/
+  entrypoint: payload/...       # the file to open first
+  how_to_run: |
+    Step-by-step, for someone who has never seen it.
+  requires: []                  # e.g. Python 3.11, an API key the team already has
+  license: ""                   # if it came from someone else
+  attribution: ""
+
+use_when:
+  - text: The situation it's built for.
+    ask: A question to put to the operator when the case doesn't settle it.
+do_not_use_when:
+  - text: A case that looks like a fit but isn't.
+    signals: [words in case notes that tip you off]
+
+fit_rules: []                   # optional machine checks on fit
+
+inputs:
+  - id: field_name              # dotted paths allowed, e.g. drug.name
+    label: What it is
+    required: true
+    if_missing: block           # block = don't run; mark_to_confirm = run, output must flag it
+    how_to_check: Where a teammate finds it and how they'd check it by hand.
+    checks: []                  # required | pattern | date | one_of
+
+rules: []                       # checks across inputs: date_order | no_conflicting_dates | min_duration_days | min_count | unconfirmed_items | required_if
+
+output:
+  description: What a good output contains.
+  checklist:
+    - id: some_check
+      text: A 30-second check a teammate would do.
+      auto: {type: has_text, pattern: "..."}   # optional; no auto = judged by the operator's Claude with a quote
+human_judgment:
+  - What must stay with a person, and why.
+
+examples:                        # exactly the kind of case it's for; these are also its tests
+  - {name: Plain case, input: examples/01/input.json, output: examples/01/output.md}
+  - {name: Another case, input: examples/02/input.json, output: examples/02/output.md}
+  - {name: Awkward case, input: examples/03/input.json, output: examples/03/output.md}
+
+author_context: |
+  The context dump: how you actually use it, what you watch for, what went wrong before.

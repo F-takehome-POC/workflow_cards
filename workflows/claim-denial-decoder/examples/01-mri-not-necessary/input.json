@@ -1,0 +1,7 @@
+{
+  "_note": "From the original skill's fictional worked example (MIT, Mohit Aggarwal), reshaped into card inputs.",
+  "payer": "[insurer], commercial plan",
+  "denial_text": "The requested service (MRI, right knee) is not medically necessary. Clinical guidelines indicate conservative therapy should be attempted prior to advanced imaging. You may appeal within 180 days.",
+  "denial_date": "2026-06-12",
+  "claim_story": "Orthopedist ordered a right-knee MRI after eight weeks of worsening knee pain that did not respond to physical therapy. 16 PT sessions over 8 weeks (April 10 to June 5) with documented worsening. Patient has the referral notes, PT records and the denial letter."
+}

@@ -1,0 +1,17 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "request_type": "appeal",
+  "payer": "Harborview Health, Medicare Advantage (fictional)",
+  "member_id": "HVH-7781023",
+  "patient": {"name": "Sam Okonkwo (synthetic)"},
+  "prescriber": {"name": "Dr. Lena Brandt, MD, Gastroenterology (fictional)"},
+  "drug": {"name": "vedolizumab 300 mg IV", "dose": "300 mg IV at weeks 0, 2 and 6, then every 8 weeks", "code": "J3380"},
+  "diagnosis": {"description": "Crohn's disease of small and large intestine", "icd10": "K50.80"},
+  "severity": "CDAI 310; colonoscopy 2026-08-20 with ileocolonic ulceration, SES-CD 14",
+  "step_therapy": [
+    {"drug": "adalimumab", "start": "2025-04-01", "end": "2026-07-15", "outcome": "secondary loss of response; low trough level with anti-drug antibodies 2026-07-02", "source": "clinic notes and lab report", "confirmed": true},
+    {"drug": "azathioprine", "start": "2025-01-10", "end": "2025-03-20", "outcome": "stopped for pancreatitis", "source": "clinic notes", "confirmed": true}
+  ],
+  "denial_reason": "The member has not tried and failed a preferred TNF inhibitor for at least 12 weeks.",
+  "payer_criteria": "Moderately to severely active Crohn's disease after inadequate response, loss of response or intolerance to at least one TNF inhibitor."
+}

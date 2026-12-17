@@ -1,0 +1,21 @@
+[project]
+name = "workflow-cards"
+version = "0.1.0"
+description = "Share AI workflows with teammates who didn't write them: a card beside any payload, plus an MCP server that checks fit, checks inputs and grades output."
+requires-python = ">=3.9"
+dependencies = ["PyYAML>=6"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2; python_version >= '3.10'", "jsonschema>=4"]
+dev = ["pytest"]
+
+[project.scripts]
+workflow-cards-mcp = "workflow_cards.server:main"
+workflow-cards = "workflow_cards.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["workflow_cards"]
