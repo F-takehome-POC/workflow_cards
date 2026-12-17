@@ -1,12 +1,12 @@
 """Command line for authors and for the demo.
 
-  workflow-cards doctor                         check the token and the organization
-  workflow-cards publish workflows/prior-auth-letter            create the repo on GitHub
-  workflow-cards publish workflows/prior-auth-letter --dry-run  build it locally, touch nothing
-  workflow-cards publish-self                   create the library's own repo (workflow_cards) in the organization
-  workflow-cards leaderboard [--write]          print the ranking (--write regenerates the pages)
+  workflow-cards doctor                                         check the token and the registry repo
+  workflow-cards publish path/to/my-workflow                    open a pull request that adds it to the registry
+  workflow-cards publish path/to/my-workflow --dry-run          build the registry folder locally, touch nothing
+  workflow-cards leaderboard [--write]                          print the ranking (--write regenerates the pages)
 
-A source folder holds workflow-card.yaml, the payload folder the card names, and the examples the card lists.
+A source folder holds workflow-card.yaml, the payload folder the card names (unless payload.repo links to the
+payload's own repo), and the examples the card lists. The folders already in workflows/ are valid sources too.
 """
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ def _stage_from_folder(core, src: Path) -> dict:
             if rel and (src / rel).is_file():
                 item[key + "_path"], item[key + "_text"] = rel, (src / rel).read_text()
         examples.append(item)
-    return core.stage(card_text, str(src / card["payload"]["path"].rstrip("/")), examples)
+    path = card["payload"].get("path")
+    return core.stage(card_text, str(src / path.rstrip("/")) if path else "", examples)
 
 
 def cmd_publish(args) -> int:
@@ -56,68 +57,52 @@ def cmd_publish(args) -> int:
         print(json.dumps({k: staged[k] for k in ("errors", "possible_secrets_or_identifiers")}, indent=2))
         return 1
     result = core.publish(core.load_card_text((src / core.CARD_FILE).read_text())["id"],
-                          visibility=args.visibility or "", backend="local" if args.dry_run else "github",
-                          owner=args.owner or "")
+                          backend="local" if args.dry_run else "github")
     if not result["ok"]:
         print("Publish failed: " + result["error"], file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"Dry run: the repo would hold everything in {result['folder']}")
+        n = sum(1 for p in Path(result["folder"]).rglob("*") if p.is_file())
+        print(f"Dry run: the pull request would add these {n} files as workflows/{result['workflow']}/ -> {result['folder']}")
+    elif result["action"] == "unchanged":
+        print(result["note"])
     else:
-        print(f"{result['action'].capitalize()} {result['repo']} ({result['visibility']}), commit {result['commit'][:7]}")
+        kind = "new workflow" if result["new_workflow"] else "update"
+        print(f"Opened pull request #{result['number']} ({kind}, {result['files_changed']} files): {result['pull_request']}")
+        print("Merging it publishes the workflow for everyone.")
     return 0
 
 
 def cmd_doctor(args) -> int:
     from . import github as G
+    from . import core
     cfg = G.config()
     print(f"Config file: {G.CONFIG_PATH} ({'found' if G.CONFIG_PATH.exists() else 'not found'})")
     src = ("WORKFLOW_CARDS_GITHUB_TOKEN" if os.environ.get("WORKFLOW_CARDS_GITHUB_TOKEN") else
            "GITHUB_TOKEN" if os.environ.get("GITHUB_TOKEN") else "config file" if cfg.get("token") else "")
     print(f"Token: {'set, from ' + src if src else 'MISSING'}")
-    print(f"Owner: {cfg.get('owner') or 'MISSING'}   Visibility: {cfg['visibility']}")
+    print(f"Owner: {cfg.get('owner') or 'MISSING'}")
     if not cfg.get("token") or not cfg.get("owner"):
         print("Set WORKFLOW_CARDS_GITHUB_TOKEN and WORKFLOW_CARDS_GITHUB_OWNER, or fill in the config file. See README > Setup.")
         return 1
+    owner, repo, branch = core.registry_location()
     try:
         gh = G.GitHub(cfg["token"], cfg["api"])
-        kind = gh.owner_type(cfg["owner"])
-        print(f"GitHub sees {cfg['owner']} as: {kind}")
-        if kind == "Organization":
-            repos = gh.req("GET", f"/orgs/{cfg['owner']}/repos?per_page=100")
-            print(f"Repos the token can see in {cfg['owner']}: {', '.join(r['name'] for r in repos) or 'none yet'}")
+        info = gh.get_repo(owner, repo)
+        if not info:
+            print(f"Registry: can't see {owner}/{repo}. Give the token access to that repo.")
+            return 1
+        tree = gh.list_tree(owner, repo, branch, "")
     except G.GitHubError as e:
         print(f"Problem: {e}")
         return 1
-    usage_repo = cfg.get("usage_repo", "workflow_cards")
-    try:
-        n = len(gh.list_tree(cfg["owner"], usage_repo, cfg.get("usage_branch", "main"), "usage/"))
-        print(f"Team usage log: {cfg['owner']}/{usage_repo}/usage ({n} events so far)")
-    except G.GitHubError as e:
-        print(f"Team usage log: can't read {cfg['owner']}/{usage_repo} ({e}). The token needs Contents read/write on it.")
-        return 1
-    print("Ready to publish.")
-    return 0
-
-
-def cmd_publish_self(args) -> int:
-    from . import github as G
-    root = Path(__file__).resolve().parents[1]
-    cfg = G.config()
-    owner, visibility = args.owner or cfg.get("owner", ""), args.visibility or cfg["visibility"]
-    files = G.collect_files(root)
-    if args.dry_run:
-        print(f"Dry run: would put {len(files)} files from {root} in {owner or '<owner>'}/workflow_cards ({visibility}).")
-        return 0
-    if not owner:
-        print("No GitHub owner. Set WORKFLOW_CARDS_GITHUB_OWNER. See README > Setup.", file=sys.stderr)
-        return 1
-    try:
-        out = G.publish_self(root, owner, visibility, G.GitHub(cfg.get("token", ""), cfg["api"]))
-    except G.GitHubError as e:
-        print(f"Publish failed: {e}", file=sys.stderr)
-        return 1
-    print(f"{out['action'].capitalize()} {out['repo']} ({out['visibility']}), commit {out['commit'][:7]}")
+    workflows = sorted({p.split("/")[1] for p in tree if p.startswith("workflows/") and p.endswith("/" + core.CARD_FILE)})
+    usage = [p for p in tree if p.startswith("usage/")]
+    print(f"Registry: {owner}/{repo} ({'private' if info.get('private') else 'public'}), branch {branch}")
+    print(f"Workflows on {branch}: {', '.join(workflows) or 'none yet'}")
+    print(f"Team usage log: {len(usage)} events so far")
+    print("Reading works. Publishing also needs Pull requests: Read and write, and reports need Contents: Read and write;")
+    print("GitHub only shows those when they're used, so the first publish is the real test.")
     return 0
 
 
@@ -135,18 +120,11 @@ def cmd_leaderboard(args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="workflow-cards")
     sub = p.add_subparsers(dest="cmd", required=True)
-    pub = sub.add_parser("publish", help="create or update a workflow's repo from a source folder")
+    pub = sub.add_parser("publish", help="open a pull request that adds or updates a workflow in the registry")
     pub.add_argument("folder")
-    pub.add_argument("--dry-run", action="store_true", help="build the repo locally and touch nothing on GitHub")
-    pub.add_argument("--visibility", choices=["public", "private"])
-    pub.add_argument("--owner", help="GitHub organization (default: from config)")
+    pub.add_argument("--dry-run", action="store_true", help="build the registry folder locally and touch nothing on GitHub")
     pub.set_defaults(func=cmd_publish)
-    me = sub.add_parser("publish-self", help="create or update the library's own workflow_cards repo")
-    me.add_argument("--dry-run", action="store_true")
-    me.add_argument("--visibility", choices=["public", "private"])
-    me.add_argument("--owner")
-    me.set_defaults(func=cmd_publish_self)
-    sub.add_parser("doctor", help="check the token and organization").set_defaults(func=cmd_doctor)
+    sub.add_parser("doctor", help="check the token and the registry repo").set_defaults(func=cmd_doctor)
     lb = sub.add_parser("leaderboard", help="print the ranking")
     lb.add_argument("--write", action="store_true", help="also regenerate LEADERBOARD.md and leaderboard.html")
     lb.set_defaults(func=cmd_leaderboard)

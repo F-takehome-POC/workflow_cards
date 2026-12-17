@@ -37,7 +37,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
     "id": "prior-auth-letter",
     "name": "Prior authorization letter for a specialty drug",
     "summary": "Drafts a prior authorization or appeal letter (letter of medical necessity) for a specialty drug from the chart facts, marks anything unverified as \"to confirm\", and hands it to the prescriber to review and sign.",
-    "repo": "https://github.com/F-takehome-POC/prior-auth-letter",
+    "repo": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter",
     "status": "pilot",
     "matched_terms": [
       "biologic",
@@ -51,7 +51,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
     "id": "claim-denial-decoder",
     "name": "Claim denial decoder and appeal",
     "summary": "Reads a payer's denial, says in plain words what reason it gives and whether that kind of denial is usually worth appealing, lists the evidence that answers it, and drafts a point-by-point appeal with the deadlines.",
-    "repo": "https://github.com/F-takehome-POC/claim-denial-decoder",
+    "repo": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder",
     "status": "draft",
     "matched_terms": [
       "letter"
@@ -64,7 +64,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
 
 ## 2. Read the card
 
-`get_workflow("prior-auth-letter")` returned the full card (13 inputs, 11 output checks, 5 human-judgment items). Repo: https://github.com/F-takehome-POC/prior-auth-letter
+`get_workflow("prior-auth-letter")` returned the full card (13 inputs, 11 output checks, 5 human-judgment items). Registry folder: https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter
 
 Claude extracted the inputs from the case notes into the card's fields:
 

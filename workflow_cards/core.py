@@ -10,7 +10,6 @@ import math
 import os
 import re
 import shutil
-import subprocess
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,49 +63,96 @@ def validate_card(card: dict) -> list[str]:
     return errors
 
 
-def index_path() -> Path:
-    return home() / "index.json"
+# ================================================================ the registry: one repo, a folder per workflow
+#
+# Every shared workflow is a folder in the organization's workflow_cards repo: workflows/<id>/ holds the card,
+# the generated README, the payload (or a link to the payload's own repo) and the examples. Search, check_case,
+# grading and the leaderboard all read that one place. With a GitHub token set up they read the repo's main
+# branch, so a workflow is live for everyone the moment its pull request is merged; without one they read this
+# checkout's workflows/ folder.
+
+WORKFLOWS_DIR = "workflows/"
+_cards_cache: dict = {"at": 0.0, "cards": None}
+
+
+def workflows_root() -> Path:
+    """This checkout's workflows/ folder, or a scratch registry's own folder when WORKFLOW_CARDS_HOME points elsewhere."""
+    if os.environ.get("WORKFLOW_CARDS_WORKFLOWS"):
+        return Path(os.environ["WORKFLOW_CARDS_WORKFLOWS"])
+    if home().resolve() == (ROOT / "registry").resolve():
+        return ROOT / "workflows"
+    return home() / "workflows"
+
+
+def registry_location() -> tuple[str, str, str]:
+    """(owner, repo, branch) of the shared registry."""
+    from . import github as G
+    cfg = G.config()
+    return (cfg.get("owner") or "F-takehome-POC", cfg.get("registry_repo") or cfg.get("usage_repo") or "workflow_cards",
+            cfg.get("registry_branch") or "main")
+
+
+def folder_url(wid: str) -> str:
+    owner, repo, branch = registry_location()
+    return f"https://github.com/{owner}/{repo}/tree/{branch}/{WORKFLOWS_DIR}{wid}"
+
+
+def _local_cards() -> dict[str, dict]:
+    cards: dict[str, dict] = {}
+    roots = [ROOT / "workflows"]
+    if workflows_root().resolve() != (ROOT / "workflows").resolve():
+        roots.append(workflows_root())  # a scratch registry adds to (and can override) the checkout's workflows
+    for root in roots:
+        for f in sorted(root.glob(f"*/{CARD_FILE}")) if root.exists() else []:
+            card = load_card_text(f.read_text())
+            cards[card.get("id", f.parent.name)] = card
+    return cards
+
+
+def _remote_cards(store) -> dict[str, dict]:
+    import time
+    if _cards_cache["cards"] is not None and time.time() - _cards_cache["at"] < 60:
+        return _cards_cache["cards"]
+    gh, owner, repo, branch = store
+    cards = {}
+    for path, sha in gh.list_tree(owner, repo, branch, WORKFLOWS_DIR).items():
+        parts = path.split("/")
+        if len(parts) == 3 and parts[2] == CARD_FILE:
+            card = load_card_text(gh.read_blob(owner, repo, sha))
+            cards[card.get("id", parts[1])] = card
+    _cards_cache.update(at=time.time(), cards=cards)
+    return cards
+
+
+def all_cards() -> dict[str, dict]:
+    """Every workflow in the registry: the repo's main branch when GitHub is set up, plus this checkout's folder."""
+    cards = _local_cards()
+    store = usage_store()
+    if store:
+        from .github import GitHubError
+        try:
+            cards.update(_remote_cards(store))
+        except GitHubError:
+            pass  # can't reach GitHub right now: this checkout's copy still works
+    return cards
 
 
 def load_index() -> dict:
-    p = index_path()
-    if p.exists():
-        return json.loads(p.read_text())
-    return {"workflows": {}}
-
-
-def save_index(idx: dict) -> None:
-    index_path().parent.mkdir(parents=True, exist_ok=True)
-    index_path().write_text(json.dumps(idx, indent=2) + "\n")
-
-
-def card_cache_path(wid: str) -> Path:
-    return home() / "cards" / f"{wid}.yaml"
+    out = {}
+    for wid, card in sorted(all_cards().items()):
+        out[wid] = {
+            "name": card["name"], "summary": card["summary"], "repo": folder_url(wid),
+            "payload_repo": card["payload"].get("repo"), "payload_type": card["payload"]["type"],
+            "owner": card["owner"].get("name"), "status": card.get("status", "draft"),
+        }
+    return {"workflows": out}
 
 
 def get_card(wid: str) -> dict:
-    p = card_cache_path(wid)
-    if not p.exists():
-        known = ", ".join(sorted(load_index()["workflows"])) or "none"
-        raise KeyError(f"No workflow '{wid}'. Known: {known}")
-    return load_card_text(p.read_text())
-
-
-def register(card: dict, repo_url: str, repo_dir: str | None = None) -> None:
-    idx = load_index()
-    idx["workflows"][card["id"]] = {
-        "name": card["name"],
-        "summary": card["summary"],
-        "repo": repo_url,
-        "payload_type": card["payload"]["type"],
-        "owner": card["owner"].get("name"),
-        "status": card.get("status", "draft"),
-        "registered_at": idx["workflows"].get(card["id"], {}).get("registered_at", _now()),
-        "updated_at": _now(),
-    }
-    save_index(idx)
-    card_cache_path(card["id"]).parent.mkdir(parents=True, exist_ok=True)
-    card_cache_path(card["id"]).write_text(yaml.safe_dump(card, sort_keys=False, allow_unicode=True, width=100))
+    cards = all_cards()
+    if wid not in cards:
+        raise KeyError(f"No workflow '{wid}'. Known: {', '.join(sorted(cards)) or 'none'}")
+    return cards[wid]
 
 
 # ================================================================ search (BM25 over cards)
@@ -545,11 +591,20 @@ def staging_root() -> Path:
     return Path(os.environ.get("WORKFLOW_CARDS_STAGING", Path.home() / ".workflow-cards" / "staging"))
 
 
+def _payload_where(card: dict) -> str:
+    pl = card["payload"]
+    if pl.get("repo") and not pl.get("path"):
+        return f"in its own repo, [{pl['repo'].rstrip('/').split('github.com/')[-1]}]({pl['repo']})"
+    where = f"in [`{pl['path']}`]({pl['path']})"
+    return where + (f", from [its own repo]({pl['repo']})" if pl.get("repo") else "")
+
+
 def render_readme(card: dict) -> str:
     L = [f"# {card['name']}", "", f"> {card['summary']}", ""]
-    L += [f"**Owner:** {card['owner'].get('name')}" + (f" · **Team:** {card['owner']['team']}" if card['owner'].get('team') else "") + f" · **Status:** {card.get('status', 'draft')} · **Payload:** {card['payload']['type']} in [`{card['payload']['path']}`]({card['payload']['path']})", ""]
+    L += [f"**Owner:** {card['owner'].get('name')}" + (f" · **Team:** {card['owner']['team']}" if card['owner'].get('team') else "") + f" · **Status:** {card.get('status', 'draft')} · **Payload:** {card['payload']['type']} " + _payload_where(card), ""]
     L += ["This README is generated from [`workflow-card.yaml`](workflow-card.yaml), the front page that sits beside the payload. "
-          "If you use the [workflow-cards MCP](https://github.com/F-takehome-POC/workflow_cards), your Claude reads the card for you: it checks a case fits, checks your inputs, and grades the output.", ""]
+          "This folder is one entry in the team's workflow registry. If you use the [workflow-cards MCP](../../README.md), "
+          "your Claude reads the card for you: it checks a case fits, checks your inputs, and grades the output.", ""]
     L += ["## Use it when", ""] + [f"- {c['text']}" for c in card["use_when"]] + [""]
     L += ["## Don't use it when", ""] + [f"- {c['text']}" for c in card["do_not_use_when"]] + [""]
     L += ["## What to give it", "", "| Input | Needed? | How to check it |", "|---|---|---|"]
@@ -571,11 +626,12 @@ def render_readme(card: dict) -> str:
         if card["payload"].get("attribution"):
             L += [card["payload"]["attribution"].strip(), ""]
         if card["payload"].get("license"):
-            L += [f"Payload license: {card['payload']['license']}. See `{card['payload']['path']}LICENSE` where present.", ""]
+            where = f"`{card['payload']['path']}LICENSE`" if card["payload"].get("path") else "the payload's own repo"
+            L += [f"Payload license: {card['payload']['license']}. See {where} where present.", ""]
     return "\n".join(L)
 
 
-def stage(card_yaml: str, payload_path: str, examples: list[dict] | None = None) -> dict:
+def stage(card_yaml: str, payload_path: str = "", examples: list[dict] | None = None) -> dict:
     """Assemble a repo folder: card + generated README + untouched payload + examples.
     Validates, scrubs and runs the examples as tests."""
     card = load_card_text(card_yaml)
@@ -586,15 +642,21 @@ def stage(card_yaml: str, payload_path: str, examples: list[dict] | None = None)
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    src = Path(payload_path).expanduser()
-    pdest = dest / card["payload"]["path"].rstrip("/")
-    if src.is_dir():
-        shutil.copytree(src, pdest, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".env", "*.pem", "*.key"))
-    elif src.is_file():
-        pdest.mkdir(parents=True)
-        shutil.copy2(src, pdest / src.name)
+    pl = card.get("payload", {})
+    if pl.get("repo") and not pl.get("path"):
+        pass  # big payload: it stays in its own repo and the card links to it
+    elif not payload_path:
+        errors.append("payload_path is required unless the card's payload.repo links to the payload's own repo")
     else:
-        errors.append(f"payload_path not found: {payload_path}")
+        src = Path(payload_path).expanduser()
+        pdest = dest / pl["path"].rstrip("/")
+        if src.is_dir():
+            shutil.copytree(src, pdest, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".env", "*.pem", "*.key"))
+        elif src.is_file():
+            pdest.mkdir(parents=True)
+            shutil.copy2(src, pdest / src.name)
+        else:
+            errors.append(f"payload_path not found: {payload_path}")
     for ex in examples or []:
         for key in ("input", "output"):
             p = dest / ex[key + "_path"] if ex.get(key + "_path") else None
@@ -611,15 +673,15 @@ def stage(card_yaml: str, payload_path: str, examples: list[dict] | None = None)
     ok = not errors and not scrub_hits and all(r["result"] == "pass" for r in eval_results)
     return {"ok": ok, "staged_at": str(dest), "errors": errors, "possible_secrets_or_identifiers": scrub_hits,
             "examples_as_tests": eval_results, "readme_preview": readme,
-            "next": "Show the author the README preview and any problems. Publish only after they say yes." if ok else "Fix the problems above, then stage again."}
+            "next": "Show the author the README preview and any problems. Publish only after they say yes: publishing opens a pull request for an owner to review." if ok else "Fix the problems above, then stage again."}
 
 
-def publish(wid: str, visibility: str = "", backend: str = "github", owner: str = "") -> dict:
-    """Create the workflow's own repo from the staged folder and register it.
+def publish(wid: str, backend: str = "github") -> dict:
+    """Propose the staged workflow to the team's registry.
 
-    backend=github creates (or updates) <owner>/<id> through the GitHub REST API with the token in
-    WORKFLOW_CARDS_GITHUB_TOKEN or ~/.workflow-cards/config.json. No gh CLI, no clicking.
-    backend=local is the dry run: the staged folder becomes a local git repo and is registered by its path."""
+    backend=github opens a pull request on the organization's workflow_cards repo that adds or updates
+    workflows/<id>/. Merging it is the review step: once it's on main, search and the leaderboard pick it up.
+    backend=local is the dry run: the folder is written into this checkout's (or a scratch registry's) workflows/."""
     from . import github as G
 
     dest = staging_root() / wid
@@ -632,40 +694,40 @@ def publish(wid: str, visibility: str = "", backend: str = "github", owner: str 
         return {"ok": False, "error": "Card is invalid, an example fails its checks, or something looks like a secret. Stage again."}
 
     if backend == "local":
-        if shutil.which("git"):
-            def git(*args):
-                return subprocess.run(["git", *args], cwd=dest, capture_output=True, text=True)
-            if not (dest / ".git").exists():
-                git("init", "-q", "-b", "main")
-            git("add", "-A")
-            if git("diff", "--cached", "--quiet").returncode != 0:
-                git("-c", "user.name=workflow-cards", "-c", "user.email=workflow-cards@localhost",
-                    "commit", "-q", "-m", f"Publish workflow: {card['name']}")
-        url, result = f"file://{dest}", {"action": "dry-run", "folder": str(dest)}
+        target = workflows_root() / wid
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(dest, target, ignore=shutil.ignore_patterns(".git"))
+        _cards_cache["cards"] = None
+        result = {"action": "dry-run", "folder": str(target)}
     elif backend == "github":
         cfg = G.config()
-        owner = owner or cfg.get("owner", "")
-        visibility = visibility or cfg["visibility"]
-        if visibility not in {"private", "public"}:
-            return {"ok": False, "error": "visibility must be private or public"}
-        if not owner:
+        owner, repo, branch = registry_location()
+        if not cfg.get("owner"):
             return {"ok": False, "error": "No GitHub owner. Set WORKFLOW_CARDS_GITHUB_OWNER (the organization) or \"owner\" in ~/.workflow-cards/config.json."}
+        passed = sum(r["result"] == "pass" for r in recheck)
+        body = "\n".join([
+            f"**{card['name']}**", "", f"> {card['summary']}", "",
+            f"- Owner: {card['owner'].get('name')}" + (f" ({card['owner']['team']})" if card['owner'].get('team') else ""),
+            f"- Payload: {card['payload']['type']}" + (f", in its own repo: {card['payload']['repo']}" if card['payload'].get('repo') and not card['payload'].get('path') else ""),
+            f"- Examples as tests: {passed} of {len(recheck)} pass the card's own checks",
+            "- Secret and patient-identifier scan: clean",
+            "", "Merging this publishes the workflow: search, fit checks and the leaderboard read it from main.",
+            "", "_Opened by workflow-cards publish._"])
         try:
             gh = G.GitHub(cfg.get("token", ""), cfg["api"])
-            result = G.publish_folder(dest, card, owner, visibility, gh)
+            result = G.open_publish_pr(dest, wid, card["name"], body, owner, repo, branch, gh)
         except G.GitHubError as e:
             return {"ok": False, "error": str(e)}
-        url = result["repo"]
     else:
         return {"ok": False, "error": "backend must be github or local"}
-    register(card, url)
-    log_use(wid, "published", visibility=visibility or "local", backend=backend)
-    return {"ok": True, "repo": url, "registered_as": wid, **result}
+    log_use(wid, "published", backend=backend)
+    return {"ok": True, "workflow": wid, **result}
 
 
 def serve(wid: str) -> dict:
     card = get_card(wid)
     meta = load_index()["workflows"][wid]
     log_use(wid, "served")
-    return {"card": card, "repo": meta["repo"],
+    return {"card": card, "registry_folder": meta["repo"], "payload_repo": meta.get("payload_repo"),
             "next": "Ask the operator for the inputs on the card, then call check_case before running the payload."}

@@ -1,6 +1,7 @@
 """The GitHub publish path, against a fake GitHub that records every call."""
 import base64
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -10,45 +11,55 @@ from workflow_cards import github as G
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class FakeGitHub:
-    def __init__(self, owner_type="Organization", existing_card=None):
-        self.calls, self.owner_type, self.existing_card = [], owner_type, existing_card
-        self.blobs = {}
+class FakeRegistry:
+    """A fake F-takehome-POC/workflow_cards: main's files, plus the branches and pull requests a publish makes."""
+
+    def __init__(self, files=None):
+        self.files = dict(files or {"README.md": b"registry\n"})  # main, path -> bytes
+        self.calls, self.blobs, self.refs, self.pulls = [], {}, {}, []
+        self.tree = self.commit = None
 
     def __call__(self, method, url, body, headers):
         assert headers["Authorization"] == "Bearer test-token"
         path = url.replace("https://api.github.com", "")
         self.calls.append((method, path))
-        if method == "GET" and path.startswith("/users/"):
-            return 200, {"type": self.owner_type, "login": path.split("/")[2]}
-        if method == "GET" and path == "/user":
-            return 200, {"login": "someone-else"}
-        if method == "GET" and path.endswith("/contents/pyproject.toml"):
-            return 200, {"content": base64.b64encode(self.existing_card.encode()).decode()}
-        if method == "GET" and path.endswith("/contents/workflow-card.yaml"):
-            return 200, {"content": base64.b64encode(self.existing_card.encode()).decode()}
-        if method == "GET" and "/git/ref/heads/" in path:
-            return 200, {"object": {"sha": "init000"}}
-        if method == "GET" and path.startswith("/repos/"):
-            if self.existing_card is None:
-                return 404, {"message": "Not Found"}
-            return 200, {"html_url": "https://github.com/F-takehome-POC/prior-auth-letter", "default_branch": "main", "private": False}
-        if method == "POST" and path.startswith("/orgs/"):
-            assert body["auto_init"] is True and body["private"] is False
-            return 201, {"html_url": f"https://github.com/F-takehome-POC/{body['name']}", "default_branch": "main", "private": False}
-        if method == "POST" and path.endswith("/git/blobs"):
-            sha = f"blob{len(self.blobs)}"
-            self.blobs[sha] = base64.b64decode(body["content"])
-            return 201, {"sha": sha}
-        if method == "POST" and path.endswith("/git/trees"):
+        base = "/repos/F-takehome-POC/workflow_cards"
+        if method == "GET" and path == base:
+            return 200, {"full_name": "F-takehome-POC/workflow_cards", "private": True, "default_branch": "main"}
+        if method == "GET" and path == f"{base}/git/ref/heads/main":
+            return 200, {"object": {"sha": "main0"}}
+        if method == "GET" and path == f"{base}/git/commits/main0":
+            return 200, {"tree": {"sha": "maintree"}}
+        if method == "GET" and path == f"{base}/git/trees/main?recursive=1":
+            return 200, {"tree": [{"path": p, "type": "blob", "sha": G.git_blob_sha(c)} for p, c in self.files.items()]}
+        if method == "GET" and path.startswith(f"{base}/git/blobs/"):
+            sha = path.rsplit("/", 1)[1]
+            content = next(c for c in self.files.values() if G.git_blob_sha(c) == sha)
+            return 200, {"content": base64.b64encode(content).decode()}
+        if method == "POST" and path == f"{base}/git/blobs":
+            content = base64.b64decode(body["content"])
+            self.blobs[G.git_blob_sha(content)] = content
+            return 201, {"sha": G.git_blob_sha(content)}
+        if method == "POST" and path == f"{base}/git/trees":
+            assert body["base_tree"] == "maintree"  # builds on main, never replaces it
             self.tree = body["tree"]
-            return 201, {"sha": "tree1"}
-        if method == "POST" and path.endswith("/git/commits"):
-            assert body["parents"] == ["init000"]
-            return 201, {"sha": "commit123456"}
-        if method == "PATCH" and path.endswith("/git/refs/heads/main"):
-            return 200, {}
+            return 201, {"sha": "newtree"}
+        if method == "POST" and path == f"{base}/git/commits":
+            assert body["parents"] == ["main0"] and body["tree"] == "newtree"
+            self.commit = body
+            return 201, {"sha": "commit1"}
+        if method == "POST" and path == f"{base}/git/refs":
+            assert body["sha"] == "commit1"
+            self.refs[body["ref"]] = body["sha"]
+            return 201, {}
+        if method == "POST" and path == f"{base}/pulls":
+            self.pulls.append(body)
+            n = len(self.pulls)
+            return 201, {"number": n, "html_url": f"https://github.com/F-takehome-POC/workflow_cards/pull/{n}"}
         return 500, {"message": f"unexpected {method} {path}"}
+
+    def writes(self):
+        return [c for c in self.calls if c[0] != "GET"]
 
 
 @pytest.fixture
@@ -56,38 +67,108 @@ def folder():
     return ROOT / "workflows" / "prior-auth-letter"
 
 
-def card_of(folder):
-    import yaml
-    return yaml.safe_load((folder / "workflow-card.yaml").read_text())
+def on_main(folder, wid="prior-auth-letter"):
+    return {f"workflows/{wid}/{rel}": c for rel, c in G.collect_files(folder).items()}
 
 
-def test_creates_repo_in_org_and_commits_every_file(folder):
-    fake = FakeGitHub()
-    out = G.publish_folder(folder, card_of(folder), "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
-    assert out["action"] == "created" and out["repo"].endswith("/F-takehome-POC/prior-auth-letter")
-    assert ("POST", "/orgs/F-takehome-POC/repos") in fake.calls
+def open_pr(fake, folder, wid="prior-auth-letter"):
+    gh = G.GitHub("test-token", transport=fake)
+    return G.open_publish_pr(folder, wid, "Prior authorization letter", "body", "F-takehome-POC", "workflow_cards", "main", gh)
+
+
+def test_new_workflow_opens_a_pull_request_into_the_registry(folder):
+    fake = FakeRegistry()
+    out = open_pr(fake, folder)
+    assert out["action"] == "pull_request_opened" and out["new_workflow"]
+    assert out["pull_request"].endswith("/workflow_cards/pull/1")
     paths = {e["path"] for e in fake.tree}
-    assert {"workflow-card.yaml", "payload/SKILL.md", "payload/LICENSE"} <= paths
-    assert len(paths) == len(G.collect_files(folder))
+    assert paths == set(on_main(folder))  # every file of the folder, under workflows/<id>/, nothing else
+    assert "workflows/prior-auth-letter/payload/LICENSE" in paths
+    pr = fake.pulls[0]
+    assert pr["base"] == "main" and pr["head"].startswith("publish/prior-auth-letter-")
+    assert f"refs/heads/{pr['head']}" in fake.refs
+    assert pr["title"] == "Add workflow: Prior authorization letter"
+    assert not any(c[0] == "PATCH" for c in fake.calls)  # main itself is never moved; merging is the owner's step
+    assert not any("/orgs/" in c[1] or c[1] == "/user/repos" for c in fake.calls)  # no repo is ever created
 
 
-def test_updates_repo_that_already_holds_this_workflow(folder):
-    fake = FakeGitHub(existing_card="id: prior-auth-letter\nname: x\n")
-    out = G.publish_folder(folder, card_of(folder), "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
-    assert out["action"] == "updated"
-    assert not any(m == "POST" and p.startswith("/orgs/") for m, p in fake.calls)
+def test_update_changes_only_what_changed_and_removes_dropped_files(folder):
+    files = on_main(folder)
+    files["workflows/prior-auth-letter/README.md"] = b"an older README\n"
+    files["workflows/prior-auth-letter/notes-from-v1.md"] = b"dropped since\n"
+    files["workflows/claim-denial-decoder/workflow-card.yaml"] = b"someone else's workflow\n"
+    fake = FakeRegistry({"README.md": b"registry\n", **files})
+    out = open_pr(fake, folder)
+    assert out["action"] == "pull_request_opened" and not out["new_workflow"] and out["files_changed"] == 2
+    assert {(e["path"], e["sha"] is None) for e in fake.tree} == {
+        ("workflows/prior-auth-letter/README.md", False),
+        ("workflows/prior-auth-letter/notes-from-v1.md", True)}
+    assert len(fake.blobs) == 1  # unchanged files aren't uploaded again
+    assert fake.pulls[0]["title"].startswith("Update workflow:")
 
 
-def test_refuses_to_overwrite_someone_elses_repo(folder):
-    fake = FakeGitHub(existing_card="id: something-else\n")
-    with pytest.raises(G.GitHubError, match="isn't this workflow"):
-        G.publish_folder(folder, card_of(folder), "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
+def test_publishing_what_main_already_has_opens_nothing(folder):
+    fake = FakeRegistry({"README.md": b"registry\n", **on_main(folder)})
+    out = open_pr(fake, folder)
+    assert out["action"] == "unchanged" and "no pull request" in out["note"]
+    assert fake.writes() == []
+
+
+def test_publish_end_to_end_from_the_cli(tmp_path, monkeypatch, capsys, folder):
+    from workflow_cards import cli, core
+    fake = FakeRegistry()
+    real = G.GitHub
+    monkeypatch.setattr(G, "GitHub", lambda token, api="https://api.github.com": real(token, api, transport=fake))
+    monkeypatch.setenv("WORKFLOW_CARDS_GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("WORKFLOW_CARDS_GITHUB_OWNER", "F-takehome-POC")
+    monkeypatch.setenv("WORKFLOW_CARDS_STAGING", str(tmp_path / "staging"))
+    monkeypatch.setattr(G, "CONFIG_PATH", tmp_path / "none.json")
+    assert cli.main(["publish", str(folder)]) == 0
+    out = capsys.readouterr().out
+    assert "Opened pull request #1 (new workflow" in out
+    body = fake.pulls[0]["body"]
+    assert "3 of 3 pass" in body and "clean" in body and "Merging this publishes" in body
+
+
+def test_a_card_can_point_to_a_payload_that_keeps_its_own_repo(tmp_path, monkeypatch, folder):
+    import yaml
+    from workflow_cards import core
+    card = yaml.safe_load((folder / "workflow-card.yaml").read_text())
+    card["id"], card["payload"] = "big-app-demo", {"type": "codebase", "repo": "https://github.com/F-takehome-POC/big-app",
+                                                    "how_to_run": card["payload"]["how_to_run"]}
+    assert core.validate_card(card) == []
+    examples = []
+    for ex in card["examples"]:
+        examples.append({k + "_path": ex[k] for k in ("input", "output") if ex.get(k)} |
+                        {k + "_text": (folder / ex[k]).read_text() for k in ("input", "output") if ex.get(k)})
+    monkeypatch.setenv("WORKFLOW_CARDS_STAGING", str(tmp_path / "staging"))
+    out = core.stage(yaml.safe_dump(card, sort_keys=False), "", examples)
+    assert out["ok"], out
+    staged = tmp_path / "staging" / "big-app-demo"
+    assert not (staged / "payload").exists() and "github.com/F-takehome-POC/big-app" in (staged / "README.md").read_text()
+    bad = dict(card, payload={"type": "codebase", "how_to_run": "x"})
+    assert any("payload" in e for e in core.validate_card(bad))  # needs a path or a repo
+
+
+def test_cards_on_main_are_what_search_sees(monkeypatch, folder):
+    from workflow_cards import core
+    new = (folder / "workflow-card.yaml").read_text().replace("id: prior-auth-letter", "id: merged-elsewhere", 1)
+    fake = FakeRegistry({"workflows/merged-elsewhere/workflow-card.yaml": new.encode()})
+    gh = G.GitHub("test-token", transport=fake)
+    monkeypatch.setattr(core, "usage_store", lambda: (gh, "F-takehome-POC", "workflow_cards", "main"))
+    core._cards_cache["cards"] = None
+    try:
+        index = core.load_index()["workflows"]
+        assert {"merged-elsewhere", "prior-auth-letter", "claim-denial-decoder"} <= set(index)
+        assert index["merged-elsewhere"]["repo"].endswith("/workflow_cards/tree/main/workflows/merged-elsewhere")
+    finally:
+        core._cards_cache["cards"] = None
 
 
 def test_permission_error_explains_the_fix():
     gh = G.GitHub("test-token", transport=lambda *a: (403, {"message": "Resource not accessible by personal access token"}))
-    with pytest.raises(G.GitHubError, match="Administration and Contents"):
-        gh.req("POST", "/orgs/F-takehome-POC/repos", {})
+    with pytest.raises(G.GitHubError, match="Contents and Pull requests"):
+        gh.req("POST", "/repos/F-takehome-POC/workflow_cards/pulls", {})
 
 
 def test_missing_token_is_a_clear_error():
@@ -95,66 +176,16 @@ def test_missing_token_is_a_clear_error():
         G.GitHub("")
 
 
-def test_cli_dry_run_builds_repo_without_github(tmp_path, monkeypatch, capsys):
+def test_cli_dry_run_builds_the_folder_without_github(monkeypatch, capsys):
     from workflow_cards import cli
-    before = (ROOT / "registry" / "index.json").read_text()
+    before = {p: p.read_bytes() for p in (ROOT / "workflows").rglob("*") if p.is_file()}
     monkeypatch.delenv("WORKFLOW_CARDS_GITHUB_TOKEN", raising=False)
+    for k in ("WORKFLOW_CARDS_HOME", "WORKFLOW_CARDS_STAGING", "WORKFLOW_CARDS_NO_LOG", "WORKFLOW_CARDS_USAGE"):
+        monkeypatch.setenv(k, os.environ.get(k, ""))  # the dry run sets these; put them back afterwards
     assert cli.main(["publish", str(ROOT / "workflows" / "claim-denial-decoder"), "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "Dry run" in out and "fail" not in out
-    assert (ROOT / "registry" / "index.json").read_text() == before
-
-
-def test_publish_self_creates_the_library_repo_without_build_junk():
-    fake = FakeGitHub()
-    out = G.publish_self(ROOT, "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
-    assert out["action"] == "created" and out["repo"].endswith("/F-takehome-POC/workflow_cards")
-    paths = {e["path"] for e in fake.tree}
-    assert {"pyproject.toml", "workflow_cards/server.py", "workflows/prior-auth-letter/payload/LICENSE"} <= paths
-    assert not any("__pycache__" in p or p.endswith(".pyc") or ".egg-info" in p for p in paths)
-
-
-def test_publish_self_refuses_an_unrelated_repo():
-    fake = FakeGitHub(existing_card='[project]\nname = "something-else"\n')
-    with pytest.raises(G.GitHubError, match="isn't the workflow-cards server"):
-        G.publish_self(ROOT, "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
-
-
-class HalfMadeRepo(FakeGitHub):
-    """A repo an earlier publish created (auto-init README only) before it stopped."""
-
-    def __init__(self, description, names=("README.md",)):
-        super().__init__(existing_card="")
-        self.description, self.names = description, list(names)
-
-    def __call__(self, method, url, body, headers):
-        path = url.replace("https://api.github.com", "")
-        if method == "GET" and path.endswith("/contents/workflow-card.yaml"):
-            self.calls.append((method, path))
-            return 404, {"message": "Not Found"}
-        if method == "GET" and path.endswith("/contents"):
-            self.calls.append((method, path))
-            return 200, [{"name": n} for n in self.names]
-        if method == "GET" and path.startswith("/repos/") and path.count("/") == 3:
-            self.calls.append((method, path))
-            return 200, {"html_url": "https://github.com/F-takehome-POC/prior-auth-letter", "default_branch": "main",
-                         "private": False, "description": self.description}
-        return super().__call__(method, url, body, headers)
-
-
-def test_finishes_a_publish_that_stopped_after_creating_the_repo(folder):
-    card = card_of(folder)
-    fake = HalfMadeRepo(card["summary"][:350])
-    out = G.publish_folder(folder, card, "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
-    assert out["action"] == "created"
-    assert not any(m == "POST" and p.startswith("/orgs/") for m, p in fake.calls)
-    assert {"workflow-card.yaml", "payload/SKILL.md"} <= {e["path"] for e in fake.tree}
-
-
-def test_still_refuses_an_unrelated_repo_with_only_a_readme(folder):
-    fake = HalfMadeRepo("Someone else's project")
-    with pytest.raises(G.GitHubError, match="isn't this workflow"):
-        G.publish_folder(folder, card_of(folder), "F-takehome-POC", "public", G.GitHub("test-token", transport=fake))
+    assert "Dry run" in out and "workflows/claim-denial-decoder/" in out and "fail" not in out
+    assert {p: p.read_bytes() for p in (ROOT / "workflows").rglob("*") if p.is_file()} == before
 
 
 def test_report_use_regenerates_the_leaderboard_pages(tmp_path, monkeypatch):
@@ -222,6 +253,7 @@ def shared(tmp_path, monkeypatch):
     gh = G.GitHub("test-token", transport=fake)
     monkeypatch.setattr(core, "usage_store", lambda: (gh, "F-takehome-POC", "workflow_cards", "main"))
     core._shared_cache["paths"] = None
+    core._cards_cache["cards"] = None
     return core, fake, tmp_path
 
 
@@ -264,11 +296,3 @@ def test_a_report_that_cant_reach_github_says_so(shared, monkeypatch):
     monkeypatch.setattr(core, "usage_store", lambda: (fake_gh, "F-takehome-POC", "workflow_cards", "main"))
     out = core.report_use("prior-auth-letter", "worked", "synthetic test")
     assert out["recorded"] is False and "didn't reach the team's log" in out["error"]
-
-
-def test_republishing_the_server_keeps_the_usage_log():
-    fake = SharedLog()
-    fake.files = {"usage/prior-auth-letter/20261217T144812Z-served-111111.json": "{}", "README.md": "old"}
-    G.GitHub("test-token", transport=fake).commit_tree("F-takehome-POC", "workflow_cards", "main", {"README.md": b"new"},
-                                                       "msg", keep_prefix="usage/")
-    assert {"README.md", "usage/prior-auth-letter/20261217T144812Z-served-111111.json"} <= {e["path"] for e in fake.last_tree["tree"]}

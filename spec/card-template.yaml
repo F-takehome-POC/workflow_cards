@@ -9,6 +9,7 @@ tags: [words, a teammate, would, search for]
 payload:                        # the workflow itself, copied untouched into payload/
   type: prompt                  # prompt | claude-skill | python | codebase | notebook | automation | other
   path: payload/
+  # repo: https://github.com/<org>/<app>   # instead of path, for a big payload that keeps its own repo
   entrypoint: payload/...       # the file to open first
   how_to_run: |
     Step-by-step, for someone who has never seen it.

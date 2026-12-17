@@ -1,7 +1,7 @@
 """Replay the two demo runs through the real MCP server over stdio and write readable transcripts.
 
 The letters themselves (demo/cases/*/letter.md) were drafted by Claude following payload/SKILL.md from
-the prior-auth-letter repo, with the check_case findings in hand. Everything else below is a real tool call.
+the prior-auth-letter registry folder, with the check_case findings in hand. Everything else below is a real tool call.
 
     python demo/run_demo.py            # replays against a scratch copy of the registry
     python demo/run_demo.py --record   # also records the reports (to the team's log on GitHub when set up)
@@ -48,7 +48,7 @@ async def run_case(s, case_dir: Path) -> str:
     c = card["card"]
     L += ["## 2. Read the card", "", f"`get_workflow(\"{WID}\")` returned the full card ({len(c['inputs'])} inputs, "
           f"{len(c['output']['checklist'])} output checks, {len(c['human_judgment'])} human-judgment items). "
-          f"Repo: {card['repo']}", "", "Claude extracted the inputs from the case notes into the card's fields:", "", block(inputs), ""]
+          f"Registry folder: {card['registry_folder']}", "", "Claude extracted the inputs from the case notes into the card's fields:", "", block(inputs), ""]
 
     chk = await call(s, "check_case", {"workflow_id": WID, "inputs": inputs, "case_notes": notes})
     L += ["## 3. Check the case before running", "", f"**Verdict: `{chk['verdict']}`.** {chk['what_that_means']}", ""]
