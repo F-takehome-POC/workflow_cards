@@ -1,0 +1,37 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "patient": {"name": "Avery Lindqvist (synthetic)"},
+  "member_id": "CMK-7710385",
+  "payer": "Crestmark Health, commercial EPO (fictional)",
+  "prescriber": {"name": "Dr. Hannah Cole, Lakeshore Arthritis Center (fictional)"},
+  "drug": {"name": "adalimumab-adaz 40 mg/0.4 mL pen"},
+  "planned_start": "2027-01-20",
+  "sources": [
+    {
+      "source": "payer portal",
+      "date": "2026-12-17",
+      "plan": "Crestmark Choice EPO",
+      "plan_effective": "2026-03-01",
+      "plan_term": "none on file",
+      "plan_year_reset": "2027-03-01",
+      "coverage_active": "yes",
+      "oop_max": "$4,000",
+      "oop_met": "$610"
+    },
+    {
+      "source": "payer call",
+      "date": "2026-12-17",
+      "rep": "Priya S.",
+      "reference_number": "CMK-55120-B",
+      "coverage_active": "yes",
+      "plan_term": "none on file",
+      "plan_year_reset": "2027-03-01",
+      "benefit_type": "pharmacy",
+      "pa_required": "yes",
+      "pa_how": "CoverMyMeds; decision within 72 hours",
+      "specialty_pharmacy": "must use a Crestmark network specialty pharmacy; rep did not name one",
+      "oop_max": "$4,000",
+      "cost_share": "20% coinsurance, up to $250 per fill"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "patient": {"name": "Sam Okafor (synthetic)"},
+  "member_id": "HVH-20931177",
+  "payer": "Harborview Health, commercial HMO (fictional)",
+  "prescriber": {"name": "Dr. Lena Ortiz, Riverside Skin Clinic (fictional)"},
+  "drug": {"name": "dupilumab 300 mg/2 mL pen"},
+  "planned_start": "2027-01-06",
+  "sources": [
+    {
+      "source": "payer portal",
+      "date": "2026-12-16",
+      "plan": "Harborview Select HMO",
+      "plan_effective": "2026-01-01",
+      "plan_term": "2026-12-31",
+      "plan_year_reset": "2027-01-01",
+      "coverage_active": "yes",
+      "deductible": "$2,000",
+      "deductible_met": "$2,000",
+      "oop_max": "$6,500",
+      "oop_met": "$3,910"
+    },
+    {
+      "source": "payer call",
+      "date": "2026-12-16",
+      "rep": "Marcus",
+      "coverage_active": "yes",
+      "plan_term": "none on file",
+      "benefit_type": "pharmacy",
+      "pa_required": "yes",
+      "pa_how": "CoverMyMeds",
+      "specialty_pharmacy": "must fill at Harborview Specialty Rx (fictional)",
+      "cost_share": "$150 copay, specialty tier",
+      "notes": "Call dropped before a reference number was given."
+    },
+    {
+      "source": "teammate message",
+      "date": "2026-12-17",
+      "notes": "Front desk says the patient is switching to a spouse's employer plan in January."
+    }
+  ]
+}

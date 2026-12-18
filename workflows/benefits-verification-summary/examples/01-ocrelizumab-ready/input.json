@@ -1,0 +1,37 @@
+{
+  "_note": "Synthetic case for testing. Not a real patient.",
+  "patient": {"name": "Jordan Ellis (synthetic)"},
+  "member_id": "NRH-4471820",
+  "payer": "Northridge Health Plan, commercial PPO (fictional)",
+  "prescriber": {"name": "Dr. Priya Raman, Cedar Valley Neurology (fictional)"},
+  "drug": {"name": "ocrelizumab 600 mg IV", "code": "J2350"},
+  "planned_start": "2027-01-12",
+  "sources": [
+    {
+      "source": "payer portal",
+      "date": "2026-12-14",
+      "plan": "Northridge PPO Gold",
+      "plan_effective": "2026-07-01",
+      "plan_term": "none on file",
+      "plan_year_reset": "2027-07-01",
+      "coverage_active": "yes",
+      "deductible": "$1,500",
+      "deductible_met": "$1,500",
+      "oop_max": "$5,000",
+      "oop_met": "$2,140"
+    },
+    {
+      "source": "payer call",
+      "date": "2026-12-15",
+      "rep": "Dana M.",
+      "reference_number": "NRH-BV-88213",
+      "coverage_active": "yes",
+      "plan_term": "none on file",
+      "benefit_type": "medical",
+      "pa_required": "yes",
+      "pa_how": "fax the PA form to utilization management; decision in up to 15 business days",
+      "site_of_care": "hospital outpatient infusion needs a site-of-care review; an in-network home or ambulatory infusion center does not",
+      "cost_share": "20% coinsurance after deductible"
+    }
+  ]
+}

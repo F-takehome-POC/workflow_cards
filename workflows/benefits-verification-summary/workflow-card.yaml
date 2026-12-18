@@ -1,0 +1,180 @@
+card_version: "0.1"
+id: benefits-verification-summary
+name: Benefits verification summary for the prescriber's office
+summary: >-
+  Turns specialty-drug benefits verification notes (payer calls, a portal readout, or both) into a one-screen
+  summary for the prescriber's office: a status line on whether coverage is confirmed for the planned start
+  date, then one table of what the payer said, each fact tagged with its source. Flags calls with no
+  reference number, plan dates near the start, and sources that disagree, instead of guessing.
+owner:
+  name: Gabe
+  team: Access Operations (fictional)
+status: pilot
+tags: [benefits verification, BV, benefits investigation, eligibility, specialty drug, specialty pharmacy, site of care, prior authorization, cost share]
+
+payload:
+  type: claude-skill
+  path: payload/
+  entrypoint: payload/SKILL.md
+  how_to_run: |
+    1. In Claude, load the skill in payload/SKILL.md (Claude Code: copy the folder to ~/.claude/skills/;
+       claude.ai: upload it under Settings > Capabilities > Skills).
+    2. Paste the call notes, portal readout and any teammate messages as they are (or JSON with the input
+       names on this card), plus every finding from check_case, and ask: "Write up the BV summary for the office."
+    3. Grade the draft with grade_output, then check it against the call log and the portal screen before
+       anyone sends it.
+  requires: [Claude with Skills enabled]
+use_when:
+  - text: You've finished a benefits check for a specialty drug (at least one payer call or portal check) and the prescriber's office needs the results.
+    ask: Have you already called the payer or checked the portal, or is the benefits check still to do?
+  - text: You're re-verifying benefits for a patient already on therapy, for a new plan year or a plan change.
+  - text: You have notes from more than one source (a call and the portal, or two calls) and need them written up side by side without picking one.
+
+do_not_use_when:
+  - text: The benefits check hasn't been done yet. This writes up what the payer said; it doesn't run the check.
+    signals: [need to call the payer, haven't called, start a BV, run eligibility]
+    ask: Do you have call notes or a portal readout yet?
+  - text: You need the prior authorization letter itself. Use the prior-auth-letter workflow.
+    signals: [letter of medical necessity, LMN, PA letter, appeal letter]
+  - text: The summary is for the patient (a cost estimate or an explanation of benefits). This one is written for the prescriber's office.
+    signals: [for the patient, patient letter, explain to the patient]
+  - text: A claim was already denied after the drug was given. Use the claim-denial-decoder workflow.
+    signals: [denied claim, EOB, denial code, CARC]
+
+inputs:
+  - id: patient.name
+    label: Patient name
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Exactly as on the insurance card.
+  - id: member_id
+    label: Member ID
+    required: true
+    if_missing: mark_to_confirm
+    how_to_check: Copy from the insurance card or the portal, never from memory or an old case.
+  - id: payer
+    label: Payer and plan type (commercial, Medicare Advantage, Medicaid managed care)
+    required: true
+    if_missing: block
+    how_to_check: As on the card or the portal's eligibility screen.
+  - id: prescriber.name
+    label: Prescriber's office (who receives the summary)
+    required: true
+    if_missing: block
+    how_to_check: The office that ordered the drug and will act on the summary.
+  - id: drug.name
+    label: Drug (name and strength)
+    required: true
+    if_missing: block
+    how_to_check: Exactly as on the prescription or referral, including the biosimilar name if one is prescribed.
+  - id: drug.code
+    label: J-code or NDC, if the case has one
+    required: false
+    how_to_check: Only if it's already on the referral or the prescription. Never look one up from the drug name.
+    checks:
+      - type: pattern
+        pattern: '(J\d{4}|\d{4,5}-\d{3,4}-\d{1,2})'
+        message: Doesn't look like a J-code or NDC
+  - id: planned_start
+    label: Planned start date (first dose or first fill)
+    required: true
+    if_missing: block
+    how_to_check: From the office or the infusion schedule. If it's only "as soon as possible", ask for a target date; the status depends on it.
+    checks:
+      - type: date
+  - id: sources
+    label: Sources, one per payer call, portal check, payer letter, teammate message or patient report
+    required: true
+    if_missing: block
+    how_to_check: >-
+      Each with its date. Calls also need the rep's name and the reference number, copied from your call log.
+      Keep a teammate's or patient's report as its own source, even when it sounds certain.
+    example:
+      - {source: payer call, date: "2026-12-15", rep: Dana M., reference_number: NRH-BV-88213, benefit_type: medical, pa_required: "yes"}
+
+rules:
+  - type: min_count
+    list: sources
+    n: 1
+    severity: block
+    message: Need at least one source (a payer call, portal check or payer letter) to summarize.
+
+output:
+  description: >-
+    A one-screen summary (about 25 lines) for the prescriber's office: a status line (ready, ready with gaps
+    or not ready) that says whether coverage is confirmed for the planned start date; one table of what the
+    payer said (coverage, term date, plan year and reset date, benefit, prior authorization, specialty
+    pharmacy or site of care, deductible, out-of-pocket max, cost share) with a source tag on every fact; one
+    to three sentences for the office; the not-a-guarantee line; and an internal list of what to confirm
+    before sending.
+  checklist:
+    - id: status_line
+      text: Opens with a status of ready, ready with gaps or not ready that answers "is coverage confirmed for the planned start date?"
+      auto: {type: has_text, pattern: '\*\*Status: (ready|ready with gaps|not ready)\.\*\*'}
+    - id: drug_named
+      text: The drug is named exactly as in the inputs
+      auto: {type: mentions_input, path: drug.name}
+    - id: member_id
+      text: The member ID appears exactly as in the inputs
+      auto: {type: mentions_input, path: member_id}
+    - id: reference_numbers
+      text: Every call reference number appears exactly as in the inputs
+      auto: {type: mentions_input, path: "sources[].reference_number"}
+    - id: no_invented_codes
+      text: Every J-code in the summary appears in the inputs (nothing looked up)
+      auto: {type: codes_from_inputs_only, patterns: ['\bJ\d{4}\b']}
+    - id: plan_year_reset
+      text: The Plan year row gives the reset date
+      auto: {type: has_text, pattern: '\|\s*Plan year\s*\|[^\n]*resets \d{4}-\d{2}-\d{2}'}
+    - id: not_a_guarantee
+      text: Includes "Benefits quoted by the payer are not a guarantee of payment."
+      auto: {type: has_text, pattern: 'not a guarantee of payment'}
+    - id: no_promise
+      text: Nothing says the drug will be covered, approved or paid
+      auto: {type: not_has_text, pattern: '\bwill be (covered|approved|paid)\b'}
+    - id: confirm_list
+      text: Ends with "To confirm before sending"
+      auto: {type: has_text, pattern: 'To confirm before sending'}
+    - id: source_tags
+      text: Every fact in the table carries a source tag
+    - id: disagreements_shown
+      text: Where sources disagree, both versions are in the same row and neither is picked
+    - id: no_reference_flagged
+      text: A call with no reference number is marked on the Sources line and on the to-confirm list
+    - id: unverified_tagged
+      text: Teammate and patient reports are tagged unverified and don't change any other row
+    - id: gaps_not_filled
+      text: Nothing appears that no source stated; gaps say "Not stated"
+    - id: one_screen
+      text: Fits on one screen, and no point is made twice
+
+human_judgment:
+  - The operator checks the draft against the call log and the portal screen, and a person sends it to the office. The summary is a draft until then.
+  - When sources disagree, or a call has no reference number, a person calls the payer back. The workflow only flags it.
+  - Whether to tell the office to hold the start date, and for how long.
+  - A plan change reported by the patient or a teammate is confirmed with the payer before anyone acts on it.
+
+examples:
+  - name: Multiple sclerosis infusion, ocrelizumab, medical benefit (ready)
+    input: examples/01-ocrelizumab-ready/input.json
+    output: examples/01-ocrelizumab-ready/output.md
+  - name: Atopic dermatitis, dupilumab, plan may end before the start (not ready)
+    input: examples/02-dupilumab-not-ready/input.json
+    output: examples/02-dupilumab-not-ready/output.md
+    notes: Awkward case. Portal and call disagree on the term date, the call has no reference number, and a teammate reports an unverified plan change.
+  - name: Rheumatoid arthritis, adalimumab-adaz, pharmacy benefit (ready with gaps)
+    input: examples/03-adalimumab-gaps/input.json
+    output: examples/03-adalimumab-gaps/output.md
+    notes: Deductible not stated and the plan year resets about 40 days after the start.
+
+author_context: |
+  I use this after every specialty-drug benefits check, before anything goes to the prescriber's office.
+  What the skill alone doesn't teach a new teammate:
+  - A call with no reference number didn't settle anything. Its facts still go in the summary, but get the
+    number before the office acts on them.
+  - Check the plan's end date and reset date against the planned start, not against today. Most surprises
+    are a plan that ends December 31 or a deductible that resets right after the first dose.
+  - When the portal and the call disagree, don't trust the one that looks more official. Show both and call back.
+  - "On the formulary" isn't "covered", and a patient's or teammate's word about a new plan isn't a coverage
+    fact until the payer confirms it.
+  The summary is always a draft. I read it against the call log and the portal screen before it goes out.
