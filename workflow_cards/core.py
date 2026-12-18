@@ -5,6 +5,7 @@ different interface (Slack bot, internal web page) without change.
 """
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
@@ -288,8 +289,17 @@ def grade_output(wid: str, inputs: dict, output: str) -> dict:
         "machine_verdict": "fail" if fails else "pass",
         "for_you_to_judge": judge,
         "still_needs_a_person": card["human_judgment"],
-        "next": "Show the operator the failures first, then the judged items, then the human-judgment list. After they've used it, call report_use with how it went.",
+        "next": ("Show the operator the failures first, then the judged items, then the human-judgment list. "
+                 "Then give feedback: call report_use with reported_by=\"claude\" and your own read (worked, partly or "
+                 "did_not_work) from these checks, and ask the operator the question in feedback.ask_operator."),
+        "feedback": {k: v.format(name=card["name"]) for k, v in FEEDBACK_ASK.items()},
     }
+
+
+FEEDBACK_ASK = {
+    "ask_operator": "How did {name} work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)",
+    "then": "If they answer, call report_use with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
+}
 
 
 def run_examples(card: dict, base: Path) -> list[dict]:
@@ -327,7 +337,8 @@ def run_examples(card: dict, base: Path) -> list[dict]:
 # registry/usage.jsonl instead. "checked" and "graded" stay local either way: they're the operator's own
 # working steps, not the team's verdict.
 
-SHARED_EVENTS = {"served", "reported"}
+SHARED_EVENTS = {"served", "installed", "reported", "assessed"}
+OUTCOMES = ("worked", "partly", "did_not_work")
 USAGE_DIR = "usage/"
 _shared_cache: dict = {"at": 0.0, "paths": None}
 
@@ -417,13 +428,18 @@ def log_use(wid: str, event: str, **data: Any) -> dict:
     return {"shared": False, "logged": True}
 
 
-def report_use(wid: str, outcome: str, note: str = "", operator: str = "") -> dict:
-    if outcome not in {"worked", "partly", "did_not_work"}:
+def report_use(wid: str, outcome: str, note: str = "", operator: str = "", reported_by: str = "operator") -> dict:
+    """Feedback after a use. reported_by="operator" is the person's own verdict; reported_by="claude" is the
+    calling Claude's read from grade_output, kept apart so the board can show both."""
+    if outcome not in OUTCOMES:
         raise ValueError("outcome must be worked, partly or did_not_work")
+    if reported_by not in ("operator", "claude"):
+        raise ValueError("reported_by must be operator or claude")
     get_card(wid)
     from .github import GitHubError
+    event = "reported" if reported_by == "operator" else "assessed"
     try:
-        where = log_use(wid, "reported", outcome=outcome, note=note[:500], operator=operator or None)
+        where = log_use(wid, event, outcome=outcome, note=note[:500], operator=operator or None)
     except GitHubError as err:
         return {"recorded": False, "workflow": wid, "outcome": outcome,
                 "error": f"The report didn't reach the team's log on GitHub: {err}"}
@@ -432,8 +448,11 @@ def report_use(wid: str, outcome: str, note: str = "", operator: str = "") -> di
             write_leaderboard()
         except OSError:
             pass
-    return {"recorded": where.get("shared") or where.get("logged", False), "workflow": wid, "outcome": outcome,
-            "shared_with_team": bool(where.get("shared")), "leaderboard_now": leaderboard()[:5]}
+    out = {"recorded": where.get("shared") or where.get("logged", False), "workflow": wid, "outcome": outcome,
+           "reported_by": reported_by, "shared_with_team": bool(where.get("shared")), "leaderboard_now": leaderboard()[:5]}
+    if reported_by == "claude":
+        out["next"] = FEEDBACK_ASK["ask_operator"].format(name=get_card(wid)["name"])
+    return out
 
 
 def usage_stats(shared_paths: list[str] | None = None) -> dict[str, dict]:
@@ -460,64 +479,108 @@ def usage_stats(shared_paths: list[str] | None = None) -> dict[str, dict]:
             events.append(e)
     stats: dict[str, dict] = {}
     for e in sorted(events, key=lambda x: x["ts"]):
-        s = stats.setdefault(e["workflow"], {"served": 0, "checked": 0, "graded": 0, "worked": 0, "partly": 0, "did_not_work": 0, "last_used": None, "notes": []})
-        if e["event"] in ("served", "checked", "graded"):
+        s = stats.setdefault(e["workflow"], {"served": 0, "installed": 0, "checked": 0, "graded": 0, "worked": 0, "partly": 0,
+                                             "did_not_work": 0, "claude_worked": 0, "claude_partly": 0,
+                                             "claude_did_not_work": 0, "last_used": None, "notes": []})
+        if e["event"] in ("served", "installed", "checked", "graded"):
             s[e["event"]] += 1
-        elif e["event"] == "reported" and e.get("outcome") in ("worked", "partly", "did_not_work"):
+        elif e["event"] == "reported" and e.get("outcome") in OUTCOMES:
             s[e["outcome"]] += 1
             if e.get("note"):
                 s["notes"].append(e["note"])
+        elif e["event"] == "assessed" and e.get("outcome") in OUTCOMES:
+            s["claude_" + e["outcome"]] += 1
         s["last_used"] = e["ts"]
     return stats
 
 
-def leaderboard(stats: dict[str, dict] | None = None) -> list[dict]:
-    """Ranked by what teammates report back, not by stars or views.
+def _verdict_score(worked: int, partly: int, did_not_work: int) -> float:
+    return worked + 0.5 * partly - did_not_work
 
-    score = worked + 0.5 * partly - did_not_work, ties broken by times served."""
+
+def leaderboard(stats: dict[str, dict] | None = None) -> list[dict]:
+    """Every workflow with its pulls and its feedback, ranked by feedback (most_pulled() re-sorts by pulls).
+
+    Feedback score = people's verdicts (worked 1, partly 0.5, didn't -1) plus Claude's own reads at half weight.
+    Pulls = installs + card reads. Stars and page views don't count."""
     idx = load_index()["workflows"]
     stats = usage_stats() if stats is None else stats
     rows = []
     for wid, meta in idx.items():
         s = stats.get(wid, {})
-        reports = s.get("worked", 0) + s.get("partly", 0) + s.get("did_not_work", 0)
+        g = lambda k: s.get(k, 0)
+        reports = g("worked") + g("partly") + g("did_not_work")
+        claude_reads = g("claude_worked") + g("claude_partly") + g("claude_did_not_work")
+        people = _verdict_score(g("worked"), g("partly"), g("did_not_work"))
+        claude = _verdict_score(g("claude_worked"), g("claude_partly"), g("claude_did_not_work"))
         rows.append({
             "id": wid, "name": meta["name"], "repo": meta["repo"], "owner": meta["owner"], "status": meta["status"],
-            "served": s.get("served", 0), "reports": reports,
-            "worked": s.get("worked", 0), "partly": s.get("partly", 0), "did_not_work": s.get("did_not_work", 0),
-            "worked_rate": f"{round(100 * s.get('worked', 0) / reports)}%" if reports else "no reports yet",
-            "score": s.get("worked", 0) + 0.5 * s.get("partly", 0) - s.get("did_not_work", 0),
+            "installed": g("installed"), "served": g("served"), "pulls": g("installed") + g("served"),
+            "reports": reports, "worked": g("worked"), "partly": g("partly"), "did_not_work": g("did_not_work"),
+            "claude_reads": claude_reads, "claude_worked": g("claude_worked"), "claude_partly": g("claude_partly"),
+            "claude_did_not_work": g("claude_did_not_work"),
+            "worked_rate": f"{round(100 * g('worked') / reports)}%" if reports else "no reports yet",
+            "score": people + 0.5 * claude,
             "last_used": s.get("last_used"),
         })
-    rows.sort(key=lambda r: (-r["score"], -r["served"], r["name"]))
+    rows.sort(key=lambda r: (-r["score"], -r["pulls"], r["name"]))
     return rows
 
 
-RANKING = ("Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), "
-           "then by times served. Stars and page views don't count.")
+def most_pulled(rows: list[dict] | None = None) -> list[dict]:
+    rows = leaderboard() if rows is None else rows
+    return sorted(rows, key=lambda r: (-r["pulls"], -r["score"], r["name"]))
+
+
+def leaderboard_views() -> dict:
+    rows = leaderboard()
+    keep = lambda r, keys: {k: r[k] for k in ("id", "name", "repo", "status", *keys)}
+    return {
+        "most_pulled": [keep(r, ("pulls", "installed", "served")) for r in most_pulled(rows)],
+        "best_feedback": [keep(r, ("score", "worked", "partly", "did_not_work", "worked_rate", "claude_worked",
+                                   "claude_partly", "claude_did_not_work")) for r in rows],
+        "how_ranked": RANKING,
+    }
+
+
+RANKING = ("Two rankings side by side. Most pulled counts installs plus card reads. Best feedback scores each verdict "
+           "(worked 1, partly 0.5, didn't -1): people's own verdicts count in full, Claude's read of the output after "
+           "each use counts half. Stars and page views don't count.")
 
 
 def render_leaderboard(rows: list[dict], source: str = "registry/usage.jsonl") -> tuple[str, str]:
     """LEADERBOARD.md and leaderboard.html as text."""
+    pulled = most_pulled(rows)
+    read = lambda r: f"{r['claude_worked']} / {r['claude_partly']} / {r['claude_did_not_work']}"
     md = ["# Workflow leaderboard", "", RANKING, "",
-          "| # | Workflow | Owner | Served | Worked | Partly | Didn't | Score |", "|---|---|---|---|---|---|---|---|"]
-    for i, r in enumerate(rows, 1):
-        md.append(f"| {i} | [{r['name']}]({r['repo']}) | {r['owner']} | {r['served']} | {r['worked']} | {r['partly']} | {r['did_not_work']} | {r['score']:g} |")
+          "## Most pulled", "", "| # | Workflow | Installs | Card reads | Pulls |", "|---|---|---|---|---|"]
+    md += [f"| {i} | [{r['name']}]({r['repo']}) | {r['installed']} | {r['served']} | {r['pulls']} |" for i, r in enumerate(pulled, 1)]
+    md += ["", "## Best feedback", "",
+           "| # | Workflow | Worked | Partly | Didn't | Claude's read (worked / partly / didn't) | Score |",
+           "|---|---|---|---|---|---|---|"]
+    md += [f"| {i} | [{r['name']}]({r['repo']}) | {r['worked']} | {r['partly']} | {r['did_not_work']} | {read(r)} | {r['score']:g} |"
+           for i, r in enumerate(rows, 1)]
     md += ["", f"_Generated {_now()} from {source}._", ""]
-    trs = "\n".join(
-        f"<tr><td>{i}</td><td><a href=\"{r['repo']}\">{r['name']}</a><div class=s>{r['status']}</div></td><td>{r['owner']}</td><td>{r['served']}</td>"
-        f"<td>{r['worked']}</td><td>{r['partly']}</td><td>{r['did_not_work']}</td><td><b>{r['score']:g}</b></td></tr>"
-        for i, r in enumerate(rows, 1))
+    link = lambda r: f"<a href=\"{r['repo']}\">{r['name']}</a><div class=s>{r['status']}</div>"
+    pulled_trs = "\n".join(f"<tr><td>{i}</td><td>{link(r)}</td><td>{r['installed']}</td><td>{r['served']}</td><td><b>{r['pulls']}</b></td></tr>"
+                           for i, r in enumerate(pulled, 1))
+    fb_trs = "\n".join(f"<tr><td>{i}</td><td>{link(r)}</td><td>{r['worked']}</td><td>{r['partly']}</td><td>{r['did_not_work']}</td>"
+                       f"<td>{read(r)}</td><td><b>{r['score']:g}</b></td></tr>" for i, r in enumerate(rows, 1))
     html = f"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Workflow leaderboard</title>
-<style>body{{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;color:#1d1d1f}}
+<style>body{{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 16px;color:#1d1d1f}}
+.cols{{display:flex;gap:32px;flex-wrap:wrap}}.cols>div{{flex:1;min-width:320px}}
 table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid #e5e5e5}}
 th{{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666}}.s{{font-size:12px;color:#888}}a{{color:#0a58ca;text-decoration:none}}
 p{{color:#555}}</style>
 <h1>Workflow leaderboard</h1>
 <p>{RANKING}</p>
-<table><tr><th>#</th><th>Workflow</th><th>Owner</th><th>Served</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Score</th></tr>
-{trs}</table><p class=s>Generated {_now()} from {source}.</p></html>
+<div class=cols><div><h2>Most pulled</h2>
+<table><tr><th>#</th><th>Workflow</th><th>Installs</th><th>Card reads</th><th>Pulls</th></tr>
+{pulled_trs}</table></div>
+<div><h2>Best feedback</h2>
+<table><tr><th>#</th><th>Workflow</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Claude's read</th><th>Score</th></tr>
+{fb_trs}</table></div></div><p class=s>Generated {_now()} from {source}.</p></html>
 """
     return "\n".join(md), html
 
@@ -730,4 +793,113 @@ def serve(wid: str) -> dict:
     meta = load_index()["workflows"][wid]
     log_use(wid, "served")
     return {"card": card, "registry_folder": meta["repo"], "payload_repo": meta.get("payload_repo"),
-            "next": "Ask the operator for the inputs on the card, then call check_case before running the payload."}
+            "next": "Ask the operator for the inputs on the card, then call check_case before running the payload. "
+                    "If the payload isn't set up on this machine yet, install_workflow puts it in place (no git needed)."}
+
+
+# ================================================================ teammate side: install
+
+INSTALL_MARK = ".workflow-card-install.json"
+
+
+def skills_dir() -> Path:
+    """Where Claude Code looks for personal skills."""
+    return Path(os.environ.get("WORKFLOW_CARDS_SKILLS_DIR", Path.home() / ".claude" / "skills"))
+
+
+def installs_dir() -> Path:
+    """Where non-skill payloads and the upload zips for Claude Desktop / claude.ai go."""
+    return Path(os.environ.get("WORKFLOW_CARDS_INSTALLS", Path.home() / ".workflow-cards" / "installed"))
+
+
+def workflow_files(wid: str) -> tuple[dict[str, bytes], str]:
+    """Every file of workflows/<wid>/, from main on GitHub when the token is set up, else from this checkout."""
+    from . import github as G
+    store = usage_store()
+    if store:
+        gh, owner, repo, branch = store
+        prefix = f"{WORKFLOWS_DIR}{wid}/"
+        try:
+            tree = gh.list_tree(owner, repo, branch, prefix)
+            if tree:
+                return {path[len(prefix):]: gh.read_blob_bytes(owner, repo, sha) for path, sha in tree.items()}, \
+                    f"{owner}/{repo} on {branch}"
+        except G.GitHubError:
+            pass  # GitHub unreachable: fall back to this checkout's copy
+    for root in (workflows_root(), ROOT / "workflows"):
+        if (root / wid / CARD_FILE).exists():
+            return G.collect_files(root / wid), "this checkout"
+    raise KeyError(f"No files for workflow '{wid}'.")
+
+
+def _layout(card: dict, files: dict[str, bytes]) -> tuple[str, dict[str, bytes]]:
+    """(kind, files laid out for installing). A Claude skill goes in flat, with SKILL.md at the top, and the card,
+    README and examples beside it under workflow-card/ so the skill's Claude can read them. Anything else is
+    installed as the whole registry folder."""
+    p = card["payload"]
+    prefix = p["path"].rstrip("/") + "/"
+    if p["type"] != "claude-skill":
+        return "folder", dict(files)
+    out = {rel[len(prefix):]: c for rel, c in files.items() if rel.startswith(prefix)}
+    out.update({"workflow-card/" + rel: c for rel, c in files.items() if not rel.startswith(prefix)})
+    if "SKILL.md" not in out:
+        return "folder", dict(files)
+    return "claude-skill", out
+
+
+def install(wid: str, return_files: bool = False) -> dict:
+    """Put a workflow where the operator's Claude can use it, straight from the registry: no clone, no git.
+
+    A Claude skill goes into ~/.claude/skills/<id>/ (Claude Code picks it up), plus <id>.zip in
+    ~/.workflow-cards/installed/ to upload in Claude Desktop or claude.ai. Any other payload goes into
+    ~/.workflow-cards/installed/<id>/. return_files=True writes nothing and returns the files instead, for a
+    server that doesn't run on the operator's machine."""
+    import io
+    import zipfile
+    card = get_card(wid)
+    p = card["payload"]
+    if p.get("repo") and not p.get("path"):
+        return {"ok": False, "workflow": wid, "payload_repo": p["repo"], "how_to_run": p["how_to_run"],
+                "error": "This workflow's payload keeps its own repo, so it can't be installed from the registry. "
+                         "Follow how_to_run with the repo link."}
+    files, source = workflow_files(wid)
+    kind, laid = _layout(card, files)
+    base = {"workflow": wid, "name": card["name"], "kind": kind, "source": source, "how_to_run": p["how_to_run"],
+            "next": "Before each use: get_workflow and check_case. After: grade_output, then report_use, "
+                    "and offer the operator the feedback question it gives you."}
+    if return_files:
+        log_use(wid, "installed", to="returned")
+        out = {}
+        for rel, c in sorted(laid.items()):
+            try:
+                out[rel] = {"text": c.decode()}
+            except UnicodeDecodeError:
+                out[rel] = {"base64": base64.b64encode(c).decode()}
+        where = f"~/.claude/skills/{wid}/" if kind == "claude-skill" else f"a folder named {wid}"
+        return {"ok": True, **base, "files": out, "write_to": where}
+
+    target = (skills_dir() if kind == "claude-skill" else installs_dir()) / wid
+    if target.exists():
+        if not (target / INSTALL_MARK).exists():
+            return {"ok": False, "workflow": wid, "error": f"{target} already exists and wasn't installed by workflow-cards, "
+                    "so it was left alone. Rename or remove it, then install again."}
+        shutil.rmtree(target)
+    for rel, c in laid.items():
+        dest = target / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(c)
+    (target / INSTALL_MARK).write_text(json.dumps({"workflow": wid, "installed": _now(), "from": source}, indent=2) + "\n")
+    result = {"ok": True, **base, "installed_to": str(target), "files": len(laid)}
+    if kind == "claude-skill":
+        installs_dir().mkdir(parents=True, exist_ok=True)
+        zpath = installs_dir() / f"{wid}.zip"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for rel, c in sorted(laid.items()):
+                z.writestr(f"{wid}/{rel}", c)
+        zpath.write_bytes(buf.getvalue())
+        result["upload_zip"] = str(zpath)
+        result["where_it_works"] = ("Claude Code: ready now (start a new session to load it). Claude Desktop or "
+                                    "claude.ai: upload the zip under Settings > Capabilities > Skills.")
+    log_use(wid, "installed", to=kind)
+    return result

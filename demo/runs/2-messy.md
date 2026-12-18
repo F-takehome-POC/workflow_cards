@@ -131,6 +131,10 @@ Claude extracted the inputs from the case notes into the card's fields:
 }
 ```
 
+### Install it (first time only)
+
+`install_workflow("prior-auth-letter")` pulled the folder from the registry and set it up, no git: claude-skill, 10 files, from this checkout. In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, plus a zip to upload in Claude Desktop or claude.ai.
+
 ## 3. Check the case before running
 
 **Verdict: `ready_with_gaps`.** You can run it, but the findings below must show up in the output as items to confirm, and someone has to resolve them before anything is sent.
@@ -361,28 +365,36 @@ Checks the card leaves to judgment, answered by Claude with a quote from the let
 - Whether to ask for an expedited review.
 - Anything the patient or a teammate reported that isn't in the chart stays out of the letter until it's documented.
 
-## 6. Report how it went
+## 6. Feedback
 
-`report_use("prior-auth-letter", "partly")`. Demo run 2 (simulated operator report): letter is ready except the ICD-10 code and methotrexate start date, which need the clinic.
+Claude's own read, sent right after grading: `report_use("prior-auth-letter", "partly", reported_by="claude")`, because every check passed, but check_case left 4 item(s) for the clinic to confirm.
 
-Leaderboard after this run:
+Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)*
+
+Operator's answer: `report_use("prior-auth-letter", "partly", reported_by="operator")`. Demo run 2 (simulated operator report): letter is ready except the ICD-10 code and methotrexate start date, which need the clinic.
+
+Leaderboard after this run (people's verdicts count in full, Claude's at half):
 
 ```json
 [
   {
     "name": "Prior authorization letter for a specialty drug",
-    "served": 2,
+    "pulls": 4,
     "worked": 1,
     "partly": 1,
     "did_not_work": 0,
-    "score": 1.5
+    "claude_worked": 1,
+    "claude_partly": 1,
+    "score": 2.25
   },
   {
     "name": "Claim denial decoder and appeal",
-    "served": 0,
+    "pulls": 0,
     "worked": 0,
     "partly": 0,
     "did_not_work": 0,
+    "claude_worked": 0,
+    "claude_partly": 0,
     "score": 0.0
   }
 ]

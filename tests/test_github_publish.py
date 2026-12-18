@@ -197,8 +197,9 @@ def test_report_use_regenerates_the_leaderboard_pages(tmp_path, monkeypatch):
     before = (ROOT / "LEADERBOARD.md").read_text()
     core.report_use("claim-denial-decoder", "worked", "test")
     page = (tmp_path / "registry" / "LEADERBOARD.md").read_text()
-    row = next(l for l in page.splitlines() if "claim-denial-decoder" in l)
-    assert "| 1 | 0 | 0 | 1 |" in row
+    feedback = page.split("## Best feedback", 1)[1]
+    row = next(l for l in feedback.splitlines() if "claim-denial-decoder" in l)
+    assert "| 1 | 0 | 0 | 0 / 0 / 0 | 1 |" in row
     assert (tmp_path / "registry" / "leaderboard.html").exists()
     assert (ROOT / "LEADERBOARD.md").read_text() == before  # a scratch registry never touches the repo's page
 
@@ -220,6 +221,9 @@ class SharedLog:
             return 200, {"object": {"sha": self.tip}}
         if method == "GET" and path.startswith(f"{base}/git/commits/"):
             return 200, {"tree": {"sha": "t-" + path.rsplit("/", 1)[1]}}
+        if method == "GET" and path.startswith(f"{base}/git/blobs/s-"):
+            text = self.files[path[len(f"{base}/git/blobs/s-"):]]
+            return 200, {"content": base64.b64encode(text.encode()).decode()}
         if method == "POST" and path == f"{base}/git/blobs":
             return 201, {"sha": base64.b64decode(body["content"]).decode()}
         if method == "POST" and path == f"{base}/git/trees":
@@ -265,7 +269,7 @@ def test_report_goes_to_the_team_log_on_github_not_this_machine(shared):
     assert len(usage) == 1 and "-reported-did_not_work-" in usage[0]
     assert fake.last_tree["base_tree"].startswith("t-")  # adds to what's there, never replaces it
     assert json.loads(fake.files[usage[0]])["operator"] == "Ops team B"
-    assert "claim-denial-decoder" in fake.files["LEADERBOARD.md"] and "| 0 | 0 | 1 | -1 |" in fake.files["LEADERBOARD.md"]
+    assert "claim-denial-decoder" in fake.files["LEADERBOARD.md"] and "| 0 | 0 | 1 | 0 / 0 / 0 | -1 |" in fake.files["LEADERBOARD.md"]
     assert (tmp / "registry" / "usage.jsonl").read_text() == ""  # nothing kept only on this machine
 
 
@@ -285,7 +289,7 @@ def test_two_reports_at_once_both_count(shared):
     assert out["recorded"]
     reports = [p for p in fake.files if "-reported-worked-" in p and p.startswith("usage/prior-auth-letter/")]
     assert len(reports) == 2  # the other person's report and this one
-    assert "| 0 | 2 | 0 | 0 | 2 |" in fake.files["LEADERBOARD.md"]  # page rebuilt after the race
+    assert "| 2 | 0 | 0 | 0 / 0 / 0 | 2 |" in fake.files["LEADERBOARD.md"]  # page rebuilt after the race
 
 
 def test_a_report_that_cant_reach_github_says_so(shared, monkeypatch):
@@ -296,3 +300,64 @@ def test_a_report_that_cant_reach_github_says_so(shared, monkeypatch):
     monkeypatch.setattr(core, "usage_store", lambda: (fake_gh, "F-takehome-POC", "workflow_cards", "main"))
     out = core.report_use("prior-auth-letter", "worked", "synthetic test")
     assert out["recorded"] is False and "didn't reach the team's log" in out["error"]
+
+
+# ------------------------------------------------------------------ install, feedback, two rankings
+
+def test_install_puts_a_skill_where_claude_code_finds_it(tmp_path, monkeypatch):
+    import zipfile
+    from workflow_cards import core
+    monkeypatch.setenv("WORKFLOW_CARDS_SKILLS_DIR", str(tmp_path / "skills"))
+    monkeypatch.setenv("WORKFLOW_CARDS_INSTALLS", str(tmp_path / "installed"))
+    out = core.install("prior-auth-letter")
+    assert out["ok"] and out["kind"] == "claude-skill" and out["source"] == "this checkout"
+    root = tmp_path / "skills" / "prior-auth-letter"
+    assert (root / "SKILL.md").read_text() == (ROOT / "workflows/prior-auth-letter/payload/SKILL.md").read_text()
+    assert (root / "LICENSE").exists() and (root / "workflow-card" / "workflow-card.yaml").exists()
+    assert (root / "workflow-card" / "examples").is_dir()
+    names = zipfile.ZipFile(out["upload_zip"]).namelist()
+    assert "prior-auth-letter/SKILL.md" in names
+    (root / "SKILL.md").write_text("stale")
+    assert core.install("prior-auth-letter")["ok"]  # installing again updates it
+    assert (root / "SKILL.md").read_text() != "stale"
+
+
+def test_install_leaves_a_folder_it_didnt_make_alone(tmp_path, monkeypatch):
+    from workflow_cards import core
+    monkeypatch.setenv("WORKFLOW_CARDS_SKILLS_DIR", str(tmp_path / "skills"))
+    monkeypatch.setenv("WORKFLOW_CARDS_INSTALLS", str(tmp_path / "installed"))
+    mine = tmp_path / "skills" / "prior-auth-letter"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text("my own skill")
+    out = core.install("prior-auth-letter")
+    assert not out["ok"] and "left alone" in out["error"]
+    assert (mine / "SKILL.md").read_text() == "my own skill"
+
+
+def test_install_pulls_from_main_on_github_and_counts_as_a_pull(shared):
+    core, fake, tmp = shared
+    for rel, c in G.collect_files(ROOT / "workflows" / "claim-denial-decoder").items():
+        fake.files[f"workflows/claim-denial-decoder/{rel}"] = c.decode()
+    out = core.install("claim-denial-decoder", return_files=True)
+    assert out["ok"] and out["source"] == "F-takehome-POC/workflow_cards on main"
+    assert "SKILL.md" in out["files"] and "references/worked-example.md" in out["files"]
+    installs = [p for p in fake.files if p.startswith("usage/claim-denial-decoder/") and "-installed-" in p]
+    assert len(installs) == 1
+    pulled = core.most_pulled()
+    assert pulled[0]["id"] == "claim-denial-decoder" and pulled[0]["installed"] == 1
+
+
+def test_claude_and_the_operator_both_give_feedback(shared):
+    core, fake, _ = shared
+    graded = core.grade_output("prior-auth-letter", {}, "A letter.")
+    assert "reported_by" in graded["next"] and "worked, partly, or didn't" in graded["feedback"]["ask_operator"]
+    mine = core.report_use("prior-auth-letter", "partly", "two judged checks failed", reported_by="claude")
+    assert mine["recorded"] and "worked, partly, or didn't" in mine["next"]
+    core.report_use("prior-auth-letter", "worked", "sent as drafted after edits", "Ops team B")
+    assert any("-assessed-partly-" in p for p in fake.files) and any("-reported-worked-" in p for p in fake.files)
+    row = next(r for r in core.leaderboard() if r["id"] == "prior-auth-letter")
+    assert (row["worked"], row["claude_partly"], row["score"]) == (1, 1, 1.25)
+    page = fake.files["LEADERBOARD.md"]
+    assert "## Most pulled" in page and "## Best feedback" in page and "| 1 | 0 | 0 | 0 / 1 / 0 | 1.25 |" in page
+    with pytest.raises(ValueError):
+        core.report_use("prior-auth-letter", "worked", reported_by="someone")

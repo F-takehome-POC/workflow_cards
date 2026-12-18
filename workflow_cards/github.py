@@ -143,9 +143,12 @@ class GitHub:
                 time.sleep(0.5 * (attempt + 1))
         raise GitHubError(f"Couldn't add to {owner}/{name} after {tries} tries: {last}")
 
-    def read_blob(self, owner: str, name: str, sha: str) -> str:
+    def read_blob_bytes(self, owner: str, name: str, sha: str) -> bytes:
         d = self.req("GET", f"/repos/{owner}/{name}/git/blobs/{sha}")
-        return base64.b64decode(d.get("content", "")).decode(errors="ignore")
+        return base64.b64decode(d.get("content", ""))
+
+    def read_blob(self, owner: str, name: str, sha: str) -> str:
+        return self.read_blob_bytes(owner, name, sha).decode(errors="ignore")
 
 
 def git_blob_sha(content: bytes) -> str:

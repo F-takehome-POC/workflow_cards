@@ -48,10 +48,11 @@ The server never calls a model. It holds the contract and runs the deterministic
 |---|---|
 | `search_workflows` | Finds workflows for a task in plain words (BM25 over the cards), with each one's track record. |
 | `get_workflow` | Returns the full card. |
+| `install_workflow` | Pulls the workflow straight from the registry and sets it up, no clone or git: a Claude skill goes into `~/.claude/skills/<id>/` (plus a zip to upload in Claude Desktop or claude.ai), anything else into `~/.workflow-cards/installed/<id>/`. Running it again updates the install; it won't overwrite a folder it didn't make. `return_files=true` returns the files instead of writing them, for a hosted server. |
 | `check_case` | Before running: fit signals, missing / invalid / conflicting inputs, and the fit questions to put to the operator. Verdict: `ready`, `ready_with_gaps` or `blocked`. |
 | `grade_output` | After running: machine checks on the output, the items Claude must judge with a quote, and the human-judgment list. |
-| `report_use` | Worked / partly / didn't, with a note. Goes to the team's usage log on GitHub, which ranks the leaderboard. |
-| `leaderboard` | All workflows ranked by reported outcomes. |
+| `report_use` | Feedback after a use: worked / partly / didn't, with a note. Claude sends its own read right after grading (`reported_by="claude"`), then asks the operator the card's feedback question and sends their answer (`reported_by="operator"`). Both go to the team's usage log on GitHub. |
+| `leaderboard` | Two rankings side by side: most pulled (installs plus card reads) and best feedback (people's verdicts, plus Claude's reads at half weight). |
 
 **Author side**
 
@@ -70,7 +71,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 23 tests: demo cases, checks, search, scrubbing, publish PRs and the team usage log (GitHub faked)
+python -m pytest -q                     # 27 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 
@@ -90,7 +91,7 @@ Or to Claude Desktop, in `~/Library/Application Support/Claude/claude_desktop_co
 }
 ```
 
-Restart Claude Desktop after editing it. Then ask something like *"I need a prior auth letter for a psoriasis biologic, is there a shared workflow?"* and paste the case notes. To load the payload itself, copy a workflow's `workflows/<id>/payload/` folder into `~/.claude/skills/` (Claude Code) or upload it as a skill (claude.ai).
+Restart Claude Desktop after editing it. Then ask something like *"I need a prior auth letter for a psoriasis biologic, is there a shared workflow?"* and paste the case notes. Claude installs the workflow itself with `install_workflow`, or run `workflow-cards install prior-auth-letter`; nobody copies folders or uses git.
 
 `WORKFLOW_CARDS_HOME` points the server at a different registry folder; `WORKFLOW_CARDS_STAGING` at a different staging folder.
 
@@ -151,11 +152,16 @@ Both runs use the [prior authorization letter](workflows/prior-auth-letter) work
 | [prior-auth-letter](workflows/prior-auth-letter) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 | [claim-denial-decoder](workflows/claim-denial-decoder) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 
-Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Both were first published as repos of their own ([prior-auth-letter](https://github.com/F-takehome-POC/prior-auth-letter), [claim-denial-decoder](https://github.com/F-takehome-POC/claim-denial-decoder)) before the registry moved to one repo; those repos are superseded by the folders here. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)). It ranks by reported outcomes (worked 1, partly 0.5, didn't -1), not stars or views. The counts live in [`usage/`](usage), one small file per use or report, written by whichever machine ran the workflow, and every report commits a fresh copy of both pages, so the whole team reads the same board. One file per event means two people reporting at once never touch the same file, and the board is counted from the file names in one read. The four events there now are the two demo runs, which are simulated.
+Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Both were first published as repos of their own ([prior-auth-letter](https://github.com/F-takehome-POC/prior-auth-letter), [claim-denial-decoder](https://github.com/F-takehome-POC/claim-denial-decoder)) before the registry moved to one repo; those repos are superseded by the folders here. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)) shows two lists side by side.
+
+- **Most pulled:** installs plus card reads. It shows what people reach for.
+- **Best feedback:** each verdict scores worked 1, partly 0.5, didn't -1. People's own verdicts count in full; Claude's read of the output after each use counts half, so a workflow gets a signal even when the operator skips the question.
+
+Stars and views don't count. The counts live in [`usage/`](usage), one small file per pull or verdict, written by whichever machine ran the workflow, and each one commits a fresh copy of both pages, so the whole team reads the same board. One file per event means two people reporting at once never touch the same file, and the board is counted from the file names in one read. The events there now are from the two demo runs, which are simulated.
 
 ## What's real and what's stubbed
 
-**Works end to end:** the card spec, all nine tools over stdio, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
+**Works end to end:** the card spec, all ten tools over stdio, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
 
 **Stubbed or simplified:**
 - The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a merged workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
@@ -167,7 +173,7 @@ Cards, examples and checks are new; the payloads are copied unchanged with their
 ## Rolling it out (notes for the onsite)
 
 - **Start with one team and one workflow** with a known owner. Make the card a condition of sharing, not paperwork after the fact.
-- **Measure what matters:** worked rate from `report_use`, how often `check_case` blocks or flags (a card that never flags anything isn't checking much), and the rate of machine-check failures on real outputs.
+- **Measure what matters:** pulls against worked rate (a workflow everyone installs and nobody rates well needs its owner), where Claude's read and the operator's verdict disagree, how often `check_case` blocks or flags (a card that never flags anything isn't checking much), and the rate of machine-check failures on real outputs.
 - **Close the loop:** a "didn't work" report goes to the owner with the case. Fixes come back as a new example, so the bug can't return.
 - **Promote by evidence:** `draft` → `pilot` → `trusted` on report counts and worked rate, not on who wrote it.
 

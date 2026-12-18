@@ -119,6 +119,10 @@ Claude extracted the inputs from the case notes into the card's fields:
 }
 ```
 
+### Install it (first time only)
+
+`install_workflow("prior-auth-letter")` pulled the folder from the registry and set it up, no git: claude-skill, 10 files, from this checkout. In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, plus a zip to upload in Claude Desktop or claude.ai.
+
 ## 3. Check the case before running
 
 **Verdict: `ready`.** Inputs are complete and consistent. Run it.
@@ -248,28 +252,36 @@ Checks the card leaves to judgment, answered by Claude with a quote from the let
 - Whether to ask for an expedited review.
 - Anything the patient or a teammate reported that isn't in the chart stays out of the letter until it's documented.
 
-## 6. Report how it went
+## 6. Feedback
 
-`report_use("prior-auth-letter", "worked")`. Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.
+Claude's own read, sent right after grading: `report_use("prior-auth-letter", "worked", reported_by="claude")`, because every check passed and the case had no open items.
 
-Leaderboard after this run:
+Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)*
+
+Operator's answer: `report_use("prior-auth-letter", "worked", reported_by="operator")`. Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.
+
+Leaderboard after this run (people's verdicts count in full, Claude's at half):
 
 ```json
 [
   {
     "name": "Prior authorization letter for a specialty drug",
-    "served": 1,
+    "pulls": 2,
     "worked": 1,
     "partly": 0,
     "did_not_work": 0,
-    "score": 1.0
+    "claude_worked": 1,
+    "claude_partly": 0,
+    "score": 1.5
   },
   {
     "name": "Claim denial decoder and appeal",
-    "served": 0,
+    "pulls": 0,
     "worked": 0,
     "partly": 0,
     "did_not_work": 0,
+    "claude_worked": 0,
+    "claude_partly": 0,
     "score": 0.0
   }
 ]

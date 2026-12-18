@@ -1,11 +1,17 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Workflow leaderboard</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;color:#1d1d1f}
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 16px;color:#1d1d1f}
+.cols{display:flex;gap:32px;flex-wrap:wrap}.cols>div{flex:1;min-width:320px}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e5e5e5}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666}.s{font-size:12px;color:#888}a{color:#0a58ca;text-decoration:none}
 p{color:#555}</style>
 <h1>Workflow leaderboard</h1>
-<p>Ranked by what teammates report after using a workflow (worked = 1, partly = 0.5, didn't = -1), then by times served. Stars and page views don't count.</p>
-<table><tr><th>#</th><th>Workflow</th><th>Owner</th><th>Served</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Score</th></tr>
-<tr><td>1</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter">Prior authorization letter for a specialty drug</a><div class=s>pilot</div></td><td>Gabe (packaging); Mohit Aggarwal (original skill)</td><td>2</td><td>1</td><td>1</td><td>0</td><td><b>1.5</b></td></tr>
-<tr><td>2</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder">Claim denial decoder and appeal</a><div class=s>draft</div></td><td>Gabe (packaging); Mohit Aggarwal (original skill)</td><td>0</td><td>0</td><td>0</td><td>0</td><td><b>0</b></td></tr></table><p class=s>Generated 2026-12-17T17:08:54Z from the usage/ folder, one file per event.</p></html>
+<p>Two rankings side by side. Most pulled counts installs plus card reads. Best feedback scores each verdict (worked 1, partly 0.5, didn't -1): people's own verdicts count in full, Claude's read of the output after each use counts half. Stars and page views don't count.</p>
+<div class=cols><div><h2>Most pulled</h2>
+<table><tr><th>#</th><th>Workflow</th><th>Installs</th><th>Card reads</th><th>Pulls</th></tr>
+<tr><td>1</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter">Prior authorization letter for a specialty drug</a><div class=s>pilot</div></td><td>0</td><td>2</td><td><b>2</b></td></tr>
+<tr><td>2</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder">Claim denial decoder and appeal</a><div class=s>draft</div></td><td>0</td><td>0</td><td><b>0</b></td></tr></table></div>
+<div><h2>Best feedback</h2>
+<table><tr><th>#</th><th>Workflow</th><th>Worked</th><th>Partly</th><th>Didn't</th><th>Claude's read</th><th>Score</th></tr>
+<tr><td>1</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter">Prior authorization letter for a specialty drug</a><div class=s>pilot</div></td><td>1</td><td>1</td><td>0</td><td>0 / 0 / 0</td><td><b>1.5</b></td></tr>
+<tr><td>2</td><td><a href="https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder">Claim denial decoder and appeal</a><div class=s>draft</div></td><td>0</td><td>0</td><td>0</td><td>0 / 0 / 0</td><td><b>0</b></td></tr></table></div></div><p class=s>Generated 2026-12-18T14:14:07Z from the usage/ folder, one file per event.</p></html>

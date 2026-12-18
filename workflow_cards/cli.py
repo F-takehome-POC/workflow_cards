@@ -3,7 +3,8 @@
   workflow-cards doctor                                         check the token and the registry repo
   workflow-cards publish path/to/my-workflow                    open a pull request that adds it to the registry
   workflow-cards publish path/to/my-workflow --dry-run          build the registry folder locally, touch nothing
-  workflow-cards leaderboard [--write]                          print the ranking (--write regenerates the pages)
+  workflow-cards install <workflow-id>                          put a workflow where Claude can use it, no git
+  workflow-cards leaderboard [--write]                          print both rankings (--write regenerates the pages)
 
 A source folder holds workflow-card.yaml, the payload folder the card names (unless payload.repo links to the
 payload's own repo), and the examples the card lists. The folders already in workflows/ are valid sources too.
@@ -106,11 +107,33 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_install(args) -> int:
+    from . import core
+    try:
+        out = core.install(args.workflow_id)
+    except KeyError as e:
+        print(str(e).strip("'\""), file=sys.stderr)
+        return 2
+    if not out["ok"]:
+        print(out["error"], file=sys.stderr)
+        return 1
+    print(f"Installed {out['name']} ({out['kind']}, {out['files']} files, from {out['source']}) -> {out['installed_to']}")
+    if out.get("upload_zip"):
+        print(f"For Claude Desktop or claude.ai, upload {out['upload_zip']}")
+    return 0
+
+
 def cmd_leaderboard(args) -> int:
     from . import core
     print("From the team's log on GitHub" if core.usage_store() else "From this machine's log (no GitHub token set up)")
-    for i, row in enumerate(core.leaderboard(), 1):
-        print(f"{i}. {row['id']}  score {row['score']:g}  served {row['served']}  reports {row['reports']}")
+    rows = core.leaderboard()
+    print("\nMost pulled")
+    for i, r in enumerate(core.most_pulled(rows), 1):
+        print(f"{i}. {r['id']}  pulls {r['pulls']}  (installs {r['installed']}, card reads {r['served']})")
+    print("\nBest feedback")
+    for i, r in enumerate(rows, 1):
+        print(f"{i}. {r['id']}  score {r['score']:g}  people {r['worked']}/{r['partly']}/{r['did_not_work']}  "
+              f"Claude {r['claude_worked']}/{r['claude_partly']}/{r['claude_did_not_work']}  (worked/partly/didn't)")
     if args.write:
         for path in core.write_leaderboard():
             print(f"Wrote {path}")
@@ -125,6 +148,9 @@ def main(argv=None) -> int:
     pub.add_argument("--dry-run", action="store_true", help="build the registry folder locally and touch nothing on GitHub")
     pub.set_defaults(func=cmd_publish)
     sub.add_parser("doctor", help="check the token and the registry repo").set_defaults(func=cmd_doctor)
+    ins = sub.add_parser("install", help="put a workflow where Claude can use it, straight from the registry")
+    ins.add_argument("workflow_id")
+    ins.set_defaults(func=cmd_install)
     lb = sub.add_parser("leaderboard", help="print the ranking")
     lb.add_argument("--write", action="store_true", help="also regenerate LEADERBOARD.md and leaderboard.html")
     lb.set_defaults(func=cmd_leaderboard)

@@ -51,6 +51,13 @@ async def run_case(s, case_dir: Path) -> str:
           f"Registry folder: {card['registry_folder']}", "", "Claude extracted the inputs from the case notes into the card's fields:", "", block(inputs), ""]
 
     chk = await call(s, "check_case", {"workflow_id": WID, "inputs": inputs, "case_notes": notes})
+    inst = await call(s, "install_workflow", {"workflow_id": WID})
+    L += ["### Install it (first time only)", "",
+          f"`install_workflow(\"{WID}\")` pulled the folder from the registry and set it up, no git: "
+          f"{inst['kind']}, {inst['files']} files, from {inst['source']}. "
+          "In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, "
+          "plus a zip to upload in Claude Desktop or claude.ai.", ""]
+
     L += ["## 3. Check the case before running", "", f"**Verdict: `{chk['verdict']}`.** {chk['what_that_means']}", ""]
     if chk["findings"]:
         L += ["| Severity | Kind | Finding |", "|---|---|---|"] + [f"| {f['severity']} | {f['kind']} | {f['message']} |" for f in chk["findings"]] + [""]
@@ -80,9 +87,22 @@ async def run_case(s, case_dir: Path) -> str:
     L += [f"- **{texts.get(j['id'], j['id'])}: {j['result']}.** \"{j['quote']}\"" for j in run["judged"]]
     L += ["", "**Still needs a person** (from the card, shown to the operator every time):", ""] + [f"- {h}" for h in g["still_needs_a_person"]] + [""]
 
-    rep = await call(s, "report_use", {"workflow_id": WID, "outcome": run["report"]["outcome"], "note": run["report"]["note"]})
-    L += ["## 6. Report how it went", "", f"`report_use(\"{WID}\", \"{run['report']['outcome']}\")`. {run['report']['note']}", "",
-          "Leaderboard after this run:", "", block([{k: r[k] for k in ('name', 'served', 'worked', 'partly', 'did_not_work', 'score')} for r in rep["leaderboard_now"]]), ""]
+    judged_ok = all(j["result"] == "pass" for j in run["judged"])
+    mine = ("did_not_work" if g["machine_verdict"] == "fail" else
+            "worked" if judged_ok and chk["verdict"] == "ready" else "partly")
+    why = {"worked": "every check passed and the case had no open items",
+           "partly": f"every check passed, but check_case left {len(chk['findings'])} item(s) for the clinic to confirm",
+           "did_not_work": "machine checks failed"}[mine]
+    await call(s, "report_use", {"workflow_id": WID, "outcome": mine, "note": f"Claude's read: {why}.", "reported_by": "claude"})
+    rep = await call(s, "report_use", {"workflow_id": WID, "outcome": run["report"]["outcome"], "note": run["report"]["note"],
+                                       "reported_by": "operator"})
+    L += ["## 6. Feedback", "",
+          f"Claude's own read, sent right after grading: `report_use(\"{WID}\", \"{mine}\", reported_by=\"claude\")`, because {why}.", "",
+          f"Then Claude asked the operator: *{g['feedback']['ask_operator']}*", "",
+          f"Operator's answer: `report_use(\"{WID}\", \"{run['report']['outcome']}\", reported_by=\"operator\")`. {run['report']['note']}", "",
+          "Leaderboard after this run (people's verdicts count in full, Claude's at half):", "",
+          block([{k: r[k] for k in ('name', 'pulls', 'worked', 'partly', 'did_not_work', 'claude_worked', 'claude_partly', 'score')}
+                 for r in rep["leaderboard_now"]]), ""]
 
     readout = case_dir / "readout.md"
     if readout.exists():
@@ -97,6 +117,9 @@ async def main():
         shutil.copytree(ROOT / "registry", scratch, ignore=shutil.ignore_patterns("usage.jsonl"))
         env["WORKFLOW_CARDS_HOME"] = str(scratch)
         env["WORKFLOW_CARDS_USAGE"] = "local"  # a practice run never posts to the team's leaderboard
+    installs = Path(tempfile.mkdtemp())  # the demo never writes into your own ~/.claude/skills
+    env["WORKFLOW_CARDS_SKILLS_DIR"] = str(installs / "skills")
+    env["WORKFLOW_CARDS_INSTALLS"] = str(installs / "installed")
     params = StdioServerParameters(command=sys.executable, args=["-m", "workflow_cards.server"], cwd=str(ROOT), env=env)
     OUT.mkdir(parents=True, exist_ok=True)
     async with stdio_client(params) as (r, w):
