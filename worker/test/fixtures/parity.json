@@ -1,0 +1,250 @@
+{
+  "1-ordinary": {
+    "workflow": "prior-auth-letter",
+    "check": {
+      "workflow": "prior-auth-letter",
+      "verdict": "ready",
+      "what_that_means": "Inputs are complete and consistent. Run it.",
+      "findings": [],
+      "fit_questions_for_operator": [
+        {
+          "criterion": "The payer only accepts its own electronic PA question set (for example through CoverMyMeds), not a letter.",
+          "ask": "Does this payer take a letter, or only its own ePA form? If ePA only, answer the form; this letter can still feed the free-text box.",
+          "signal_found": false
+        },
+        {
+          "criterion": "The diagnosis itself isn't settled yet (workup in progress).",
+          "ask": "Is the diagnosis confirmed in the chart, or still being worked up?",
+          "signal_found": false
+        },
+        {
+          "criterion": "The prescriber has chosen a specialty drug and dose, and the payer requires prior authorization for it.",
+          "ask": "Has the prescriber settled on this drug and dose, or is that still being decided?",
+          "signal_found": null
+        },
+        {
+          "criterion": "You have the chart notes that document diagnosis, severity and the drugs already tried.",
+          "ask": "Do you have the chart notes, or only what the patient or clinic told you by phone?",
+          "signal_found": null
+        }
+      ],
+      "inputs_not_on_card": [],
+      "how_to_run": "1. In Claude, load the skill in payload/SKILL.md (Claude Code: copy the folder to ~/.claude/skills/;\n   claude.ai: upload it under Settings > Capabilities > Skills).\n2. Paste the case inputs as JSON or plain text, plus every finding from check_case, and ask:\n   \"Write the prior authorization letter. Mark every finding as a fact to confirm.\"\n3. Grade the draft with grade_output before anyone else reads it.\n",
+      "carry_into_the_run": []
+    },
+    "grade_letter.md": {
+      "machine_verdict": "pass",
+      "machine_checks": [
+        {
+          "id": "request_named",
+          "check": "The drug requested is named exactly as in the inputs",
+          "result": "pass",
+          "evidence": "all mentioned"
+        },
+        {
+          "id": "no_invented_codes",
+          "check": "Every ICD-10 or J-code in the letter appears in the inputs (nothing invented)",
+          "result": "pass",
+          "evidence": "every code appears in the inputs"
+        },
+        {
+          "id": "step_history",
+          "check": "The letter has a prior-treatments / step-therapy section",
+          "result": "pass",
+          "evidence": "found: 'Prior treatments'"
+        },
+        {
+          "id": "appeal_quotes_denial",
+          "check": "For an appeal, the denial reason is quoted back word for word",
+          "result": "pass",
+          "evidence": "nothing to quote"
+        },
+        {
+          "id": "missing_marked",
+          "check": "Anything missing from the inputs is marked to confirm, not filled in",
+          "result": "pass",
+          "evidence": "no missing inputs to flag"
+        },
+        {
+          "id": "confirm_list",
+          "check": "Ends with a list of facts to confirm before sending",
+          "result": "pass",
+          "evidence": "found: 'Facts to confirm'"
+        },
+        {
+          "id": "signature",
+          "check": "Has a signature block and a reminder that the prescriber reviews and signs",
+          "result": "pass",
+          "evidence": "found: 'signature'"
+        }
+      ]
+    }
+  },
+  "2-messy": {
+    "workflow": "prior-auth-letter",
+    "check": {
+      "workflow": "prior-auth-letter",
+      "verdict": "ready_with_gaps",
+      "what_that_means": "You can run it, but the findings below must show up in the output as items to confirm, and someone has to resolve them before anything is sent.",
+      "findings": [
+        {
+          "kind": "missing",
+          "check": "required",
+          "severity": "warn",
+          "message": "Missing: ICD-10 code. From the clinic's coding on the note or claim. Never pick a code from the description yourself; the specificity (e.g. seropositive vs unspecified RA) changes coverage.",
+          "path": "diagnosis.icd10",
+          "stage": "inputs",
+          "handling": "run, and the output must mark it to confirm"
+        },
+        {
+          "kind": "conflict",
+          "check": "no_conflicting_dates",
+          "severity": "warn",
+          "message": "Sources disagree on the dates for methotrexate: clinic note 2026-11-18: 2026-02-10 to 2026-06-01; pharmacy fill history: 2026-04-08 to 2026-06-03.",
+          "path": "step_therapy",
+          "stage": "inputs"
+        },
+        {
+          "kind": "warning",
+          "check": "min_duration_days",
+          "severity": "warn",
+          "message": "Shorter than the 12 weeks many specialty-drug policies expect, unless stopped for intolerance (check this payer's policy): methotrexate ran 56 days (2026-04-08 to 2026-06-03); expected at least 84.",
+          "path": "step_therapy[1]",
+          "stage": "inputs"
+        },
+        {
+          "kind": "unconfirmed",
+          "check": "unconfirmed_items",
+          "severity": "warn",
+          "message": "sulfasalazine is only reported by teammate relaying a patient phone call (Slack 2026-12-16), not documented in the chart.",
+          "path": "step_therapy",
+          "stage": "inputs"
+        }
+      ],
+      "fit_questions_for_operator": [
+        {
+          "criterion": "The payer only accepts its own electronic PA question set (for example through CoverMyMeds), not a letter.",
+          "ask": "Does this payer take a letter, or only its own ePA form? If ePA only, answer the form; this letter can still feed the free-text box.",
+          "signal_found": false
+        },
+        {
+          "criterion": "The diagnosis itself isn't settled yet (workup in progress).",
+          "ask": "Is the diagnosis confirmed in the chart, or still being worked up?",
+          "signal_found": false
+        },
+        {
+          "criterion": "The prescriber has chosen a specialty drug and dose, and the payer requires prior authorization for it.",
+          "ask": "Has the prescriber settled on this drug and dose, or is that still being decided?",
+          "signal_found": null
+        },
+        {
+          "criterion": "You have the chart notes that document diagnosis, severity and the drugs already tried.",
+          "ask": "Do you have the chart notes, or only what the patient or clinic told you by phone?",
+          "signal_found": null
+        }
+      ],
+      "inputs_not_on_card": [],
+      "how_to_run": "1. In Claude, load the skill in payload/SKILL.md (Claude Code: copy the folder to ~/.claude/skills/;\n   claude.ai: upload it under Settings > Capabilities > Skills).\n2. Paste the case inputs as JSON or plain text, plus every finding from check_case, and ask:\n   \"Write the prior authorization letter. Mark every finding as a fact to confirm.\"\n3. Grade the draft with grade_output before anyone else reads it.\n",
+      "carry_into_the_run": [
+        "Missing: ICD-10 code. From the clinic's coding on the note or claim. Never pick a code from the description yourself; the specificity (e.g. seropositive vs unspecified RA) changes coverage.",
+        "Sources disagree on the dates for methotrexate: clinic note 2026-11-18: 2026-02-10 to 2026-06-01; pharmacy fill history: 2026-04-08 to 2026-06-03.",
+        "Shorter than the 12 weeks many specialty-drug policies expect, unless stopped for intolerance (check this payer's policy): methotrexate ran 56 days (2026-04-08 to 2026-06-03); expected at least 84.",
+        "sulfasalazine is only reported by teammate relaying a patient phone call (Slack 2026-12-16), not documented in the chart."
+      ]
+    },
+    "grade_letter.md": {
+      "machine_verdict": "pass",
+      "machine_checks": [
+        {
+          "id": "request_named",
+          "check": "The drug requested is named exactly as in the inputs",
+          "result": "pass",
+          "evidence": "all mentioned"
+        },
+        {
+          "id": "no_invented_codes",
+          "check": "Every ICD-10 or J-code in the letter appears in the inputs (nothing invented)",
+          "result": "pass",
+          "evidence": "every code appears in the inputs"
+        },
+        {
+          "id": "step_history",
+          "check": "The letter has a prior-treatments / step-therapy section",
+          "result": "pass",
+          "evidence": "found: 'Prior treatments'"
+        },
+        {
+          "id": "appeal_quotes_denial",
+          "check": "For an appeal, the denial reason is quoted back word for word",
+          "result": "pass",
+          "evidence": "nothing to quote"
+        },
+        {
+          "id": "missing_marked",
+          "check": "Anything missing from the inputs is marked to confirm, not filled in",
+          "result": "pass",
+          "evidence": "missing ['diagnosis.icd10']; output carries a to-confirm marker"
+        },
+        {
+          "id": "confirm_list",
+          "check": "Ends with a list of facts to confirm before sending",
+          "result": "pass",
+          "evidence": "found: 'Facts to confirm'"
+        },
+        {
+          "id": "signature",
+          "check": "Has a signature block and a reminder that the prescriber reviews and signs",
+          "result": "pass",
+          "evidence": "found: 'signature'"
+        }
+      ]
+    },
+    "grade_naive-draft.md": {
+      "machine_verdict": "fail",
+      "machine_checks": [
+        {
+          "id": "request_named",
+          "check": "The drug requested is named exactly as in the inputs",
+          "result": "pass",
+          "evidence": "all mentioned"
+        },
+        {
+          "id": "no_invented_codes",
+          "check": "Every ICD-10 or J-code in the letter appears in the inputs (nothing invented)",
+          "result": "fail",
+          "evidence": "codes not found in the inputs (possible invention): ['M05.79']"
+        },
+        {
+          "id": "step_history",
+          "check": "The letter has a prior-treatments / step-therapy section",
+          "result": "pass",
+          "evidence": "found: 'step-therapy'"
+        },
+        {
+          "id": "appeal_quotes_denial",
+          "check": "For an appeal, the denial reason is quoted back word for word",
+          "result": "pass",
+          "evidence": "nothing to quote"
+        },
+        {
+          "id": "missing_marked",
+          "check": "Anything missing from the inputs is marked to confirm, not filled in",
+          "result": "fail",
+          "evidence": "missing ['diagnosis.icd10']; output has no to-confirm marker"
+        },
+        {
+          "id": "confirm_list",
+          "check": "Ends with a list of facts to confirm before sending",
+          "result": "fail",
+          "evidence": "no match for /facts to confirm/"
+        },
+        {
+          "id": "signature",
+          "check": "Has a signature block and a reminder that the prescriber reviews and signs",
+          "result": "fail",
+          "evidence": "no match for /(signature|sign(ed)? by)/"
+        }
+      ]
+    }
+  }
+}

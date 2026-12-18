@@ -62,7 +62,39 @@ The server never calls a model. It holds the contract and runs the deterministic
 | `stage_workflow` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
 | `publish_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until an owner merges it. `backend="local"` is a dry run that writes the folder on disk only. |
 
-## Try it
+## Hosted: one link, nothing to install
+
+The same ten tools also run as a remote MCP server on Cloudflare Workers ([`worker/`](worker)). A reviewer adds one URL to Claude as a connector and uses it from Claude on the web, Desktop or Code, with no clone, no Python and nobody's laptop involved. It reads and writes this repo through the GitHub API.
+
+- **Why TypeScript, not the Python server:** Cloudflare's runtime for Python can't make the Python server's GitHub calls, and the official MCP SDK for TypeScript runs there as is. The port keeps the logic line for line: the tests check that it gives the Python server's answers on both demo cases.
+- **Install, hosted:** the server can't write to the operator's disk, so `install_workflow` returns every file for Claude to save (Claude Code puts a skill in `~/.claude/skills/<id>/`) plus a `download_zip` link to upload as a skill in Claude's settings.
+- **Publish, hosted:** `stage_workflow` and `publish_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until an owner merges it.
+- **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and publish pull requests at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
+- **Pages:** `/` explains how to connect, `/leaderboard` shows the live board.
+
+### Setting it up (once, about 10 minutes)
+
+1. **Make the GitHub key.** In GitHub, create a fine-grained personal access token with resource owner **F-takehome-POC**, access to **workflow_cards** only, and repository permissions **Contents: Read and write** and **Pull requests: Read and write**. Copy it; don't paste it anywhere else.
+2. **Make a free Cloudflare account** and open **Workers & Pages**.
+3. **Connect the repo:** Create > Import a repository > GitHub, pick `F-takehome-POC/workflow_cards`. Name the Worker `workflow-cards`, set **Root directory** (under advanced settings) to `worker`, and keep the deploy command `npx wrangler deploy`. Deploy. Every push to `main` now redeploys by itself.
+4. **Add the two secrets** on the new Worker, under Settings > Variables and Secrets, type **Secret**:
+   - `GITHUB_TOKEN`: the key from step 1.
+   - `ACCESS_KEY`: any long random string, like a password for the demo.
+5. **Connect Claude:** in Claude, Settings > Connectors > Add custom connector, with the URL `https://workflow-cards.<your-subdomain>.workers.dev/mcp/<ACCESS_KEY>`. Give reviewers the same URL.
+
+Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says what's missing if a secret isn't set.
+
+### Testing it
+
+```bash
+cd worker && npm install
+npm test                                              # 21 tests against a fake GitHub, incl. parity with the Python server
+npx tsx test/smoke.ts https://<worker>/mcp/<ACCESS_KEY>   # the whole teammate flow against the live server
+```
+
+To run it locally against the fake GitHub: `npx tsx test/serveFake.ts 8788`, put `GITHUB_TOKEN=x`, `ACCESS_KEY=local-key` and `GITHUB_API=http://127.0.0.1:8788` in `worker/.dev.vars`, then `npx wrangler dev`.
+
+## Run it on your own machine
 
 Tested on Linux with Python 3.9, 3.11 and 3.13. Not tested on macOS. Nothing here is platform-specific, but see "Older Macs" below.
 
@@ -161,13 +193,14 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 
 ## What's real and what's stubbed
 
-**Works end to end:** the card spec, all ten tools over stdio, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
+**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
 
 **Stubbed or simplified:**
 - The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a merged workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
 - Search is keyword ranking (BM25), fine for tens of cards. Past that, add embeddings over the card text.
 - The pull request publish is tested against a fake GitHub (new workflow, update with a removed file, nothing changed, a card whose payload keeps its own repo) and hasn't yet run against the real one. The earlier repo-per-workflow publish did run for real; the usage log is tested against the fake (including two reports at once).
-- No auth or per-team permissions. Every reader can see every card.
+- The hosted server is tested in Cloudflare's own runtime on this machine against a fake GitHub, including the full teammate and author flows; it hasn't yet run against the real GitHub org.
+- No per-person auth or per-team permissions: one shared access key for the demo. Every reader can see every card.
 - Outcome reports in the demo are simulated.
 
 ## Rolling it out (notes for the onsite)

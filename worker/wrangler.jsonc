@@ -1,0 +1,18 @@
+{
+  // Cloudflare Worker for the hosted workflow-cards MCP server.
+  // Secrets are NOT set here. Add GITHUB_TOKEN and ACCESS_KEY in the Cloudflare dashboard
+  // (Worker > Settings > Variables and Secrets) or with `npx wrangler secret put <NAME>`.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "workflow-cards",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    "OWNER": "F-takehome-POC",
+    "REPO": "workflow_cards",
+    "BRANCH": "main",
+    "DAILY_EVENT_LIMIT": "200",
+    "DAILY_PUBLISH_LIMIT": "10"
+  }
+}
