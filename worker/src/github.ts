@@ -150,7 +150,8 @@ export async function openPublishPr(gh: GitHub, files: FileMap, wid: string, tit
   const verb = Object.keys(existing).length ? "Update" : "Add";
   const commit = await gh.req("POST", `${api}/git/commits`, { message: `${verb} workflow: ${title}`, tree: tree.sha, parents: [parent] });
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-  const branch = `publish/${wid}-${stamp}`;
+  const rand = [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const branch = `publish/${wid}-${stamp}-${rand}`;
   await gh.req("POST", `${api}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit.sha });
   const pr = await gh.req("POST", `${api}/pulls`, { title: `${verb} workflow: ${title}`, head: branch, base, body });
   return { action: "pull_request_opened", pull_request: pr.html_url, number: pr.number, branch,

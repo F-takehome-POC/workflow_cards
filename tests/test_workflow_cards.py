@@ -80,3 +80,15 @@ def test_payload_detection_is_format_agnostic(tmp_path):
 def test_scrub_flags_secrets_and_ids():
     hits = core.C.scrub({"notes.md": "SSN 123-45-6789, key sk-abcdefghijklmnopqrstuvwx"})
     assert {h["kind"] for h in hits} == {"US SSN", "API key or token"}
+
+
+def test_what_people_see_talks_about_sharing_not_github():
+    import re
+    from workflow_cards import server
+    words = re.compile(r"pull request|\brepo\b|\bbranch|\bcommit|\bmerge|\bgit\b", re.I)
+    shared = server.for_people({"ok": True, "workflow": "x", "action": "pull_request_opened",
+                                "pull_request": "https://example.test/pull/3", "branch": "publish/x", "new_workflow": True})
+    assert shared["status"] == "sent_for_review" and shared["review_link"].endswith("/pull/3") and "branch" not in shared
+    assert server.for_people({"repo": "u", "registry_folder": "u", "card": {"payload": {"repo": "keep"}}}) == \
+        {"page": "u", "card": {"payload": {"repo": "keep"}}}
+    assert not words.search(server.INSTRUCTIONS.split("How to talk about it")[0])

@@ -14,6 +14,7 @@ export class FakeGitHub {
   refs = new Map<string, string>();
   pulls: any[] = [];
   requests: string[] = [];
+  now: () => Date = () => new Date();
   private n = 0;
 
   constructor(public owner = "F-takehome-POC", public repo = "workflow_cards", public api = "https://api.github.test") {}
@@ -110,7 +111,7 @@ export class FakeGitHub {
     if (method === "POST" && rest === "/pulls") {
       const number = this.pulls.length + 1;
       const pr = { number, html_url: `https://github.com/${this.owner}/${this.repo}/pull/${number}`, head: { ref: body.head }, base: { ref: body.base },
-        title: body.title, body: body.body, created_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") };
+        title: body.title, body: body.body, created_at: this.now().toISOString().replace(/\.\d{3}Z$/, "Z") };
       this.pulls.push(pr);
       return json(201, pr);
     }

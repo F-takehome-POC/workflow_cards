@@ -197,7 +197,7 @@ def open_publish_pr(folder: Path, wid: str, title: str, body: str, owner: str, r
     verb = "Update" if existing else "Add"
     commit = gh.req("POST", f"{api}/git/commits", {"message": f"{verb} workflow: {title}", "tree": tree["sha"], "parents": [parent]})
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    branch = f"publish/{wid}-{stamp}"
+    branch = f"publish/{wid}-{stamp}-{os.urandom(2).hex()}"
     gh.req("POST", f"{api}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
     pr = gh.req("POST", f"{api}/pulls", {"title": f"{verb} workflow: {title}", "head": branch, "base": base, "body": body})
     return {"action": "pull_request_opened", "pull_request": pr["html_url"], "number": pr["number"],

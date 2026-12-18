@@ -48,12 +48,12 @@ async def run_case(s, case_dir: Path) -> str:
     c = card["card"]
     L += ["## 2. Read the card", "", f"`get_workflow(\"{WID}\")` returned the full card ({len(c['inputs'])} inputs, "
           f"{len(c['output']['checklist'])} output checks, {len(c['human_judgment'])} human-judgment items). "
-          f"Registry folder: {card['registry_folder']}", "", "Claude extracted the inputs from the case notes into the card's fields:", "", block(inputs), ""]
+          f"Its page in the library: {card['page']}", "", "Claude extracted the inputs from the case notes into the card's fields:", "", block(inputs), ""]
 
     chk = await call(s, "check_case", {"workflow_id": WID, "inputs": inputs, "case_notes": notes})
     inst = await call(s, "install_workflow", {"workflow_id": WID})
     L += ["### Install it (first time only)", "",
-          f"`install_workflow(\"{WID}\")` pulled the folder from the registry and set it up, no git: "
+          f"`install_workflow(\"{WID}\")` downloaded it from the library and set it up, nothing to do by hand: "
           f"{inst['kind']}, {inst['files']} files, from {inst['source']}. "
           "In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, "
           "plus a zip to upload in Claude Desktop or claude.ai.", ""]
@@ -93,13 +93,13 @@ async def run_case(s, case_dir: Path) -> str:
     why = {"worked": "every check passed and the case had no open items",
            "partly": f"every check passed, but check_case left {len(chk['findings'])} item(s) for the clinic to confirm",
            "did_not_work": "machine checks failed"}[mine]
-    await call(s, "report_use", {"workflow_id": WID, "outcome": mine, "note": f"Claude's read: {why}.", "reported_by": "claude"})
-    rep = await call(s, "report_use", {"workflow_id": WID, "outcome": run["report"]["outcome"], "note": run["report"]["note"],
+    await call(s, "rate_workflow", {"workflow_id": WID, "outcome": mine, "note": f"Claude's read: {why}.", "reported_by": "claude"})
+    rep = await call(s, "rate_workflow", {"workflow_id": WID, "outcome": run["report"]["outcome"], "note": run["report"]["note"],
                                        "reported_by": "operator"})
     L += ["## 6. Feedback", "",
-          f"Claude's own read, sent right after grading: `report_use(\"{WID}\", \"{mine}\", reported_by=\"claude\")`, because {why}.", "",
+          f"Claude's own read, sent right after grading: `rate_workflow(\"{WID}\", \"{mine}\", reported_by=\"claude\")`, because {why}.", "",
           f"Then Claude asked the operator: *{g['feedback']['ask_operator']}*", "",
-          f"Operator's answer: `report_use(\"{WID}\", \"{run['report']['outcome']}\", reported_by=\"operator\")`. {run['report']['note']}", "",
+          f"Operator's answer: `rate_workflow(\"{WID}\", \"{run['report']['outcome']}\", reported_by=\"operator\")`. {run['report']['note']}", "",
           "Leaderboard after this run (people's verdicts count in full, Claude's at half):", "",
           block([{k: r[k] for k in ('name', 'pulls', 'worked', 'partly', 'did_not_work', 'claude_worked', 'claude_partly', 'score')}
                  for r in rep["leaderboard_now"]]), ""]

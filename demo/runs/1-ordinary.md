@@ -37,7 +37,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
     "id": "prior-auth-letter",
     "name": "Prior authorization letter for a specialty drug",
     "summary": "Drafts a prior authorization or appeal letter (letter of medical necessity) for a specialty drug from the chart facts, marks anything unverified as \"to confirm\", and hands it to the prescriber to review and sign.",
-    "repo": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter",
+    "page": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter",
     "status": "pilot",
     "matched_terms": [
       "biologic",
@@ -51,7 +51,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
     "id": "claim-denial-decoder",
     "name": "Claim denial decoder and appeal",
     "summary": "Reads a payer's denial, says in plain words what reason it gives and whether that kind of denial is usually worth appealing, lists the evidence that answers it, and drafts a point-by-point appeal with the deadlines.",
-    "repo": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder",
+    "page": "https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder",
     "status": "draft",
     "matched_terms": [
       "letter"
@@ -64,7 +64,7 @@ _Everything here is made up for the demo. No real patient, clinic or plan._
 
 ## 2. Read the card
 
-`get_workflow("prior-auth-letter")` returned the full card (13 inputs, 11 output checks, 5 human-judgment items). Registry folder: https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter
+`get_workflow("prior-auth-letter")` returned the full card (13 inputs, 11 output checks, 5 human-judgment items). Its page in the library: https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter
 
 Claude extracted the inputs from the case notes into the card's fields:
 
@@ -121,7 +121,7 @@ Claude extracted the inputs from the case notes into the card's fields:
 
 ### Install it (first time only)
 
-`install_workflow("prior-auth-letter")` pulled the folder from the registry and set it up, no git: claude-skill, 10 files, from this checkout. In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, plus a zip to upload in Claude Desktop or claude.ai.
+`install_workflow("prior-auth-letter")` downloaded it from the library and set it up, nothing to do by hand: claude-skill, 10 files, from the team's library. In the demo it goes to a scratch folder; for a real operator it's `~/.claude/skills/prior-auth-letter/`, plus a zip to upload in Claude Desktop or claude.ai.
 
 ## 3. Check the case before running
 
@@ -254,11 +254,11 @@ Checks the card leaves to judgment, answered by Claude with a quote from the let
 
 ## 6. Feedback
 
-Claude's own read, sent right after grading: `report_use("prior-auth-letter", "worked", reported_by="claude")`, because every check passed and the case had no open items.
+Claude's own read, sent right after grading: `rate_workflow("prior-auth-letter", "worked", reported_by="claude")`, because every check passed and the case had no open items.
 
 Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)*
 
-Operator's answer: `report_use("prior-auth-letter", "worked", reported_by="operator")`. Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.
+Operator's answer: `rate_workflow("prior-auth-letter", "worked", reported_by="operator")`. Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.
 
 Leaderboard after this run (people's verdicts count in full, Claude's at half):
 

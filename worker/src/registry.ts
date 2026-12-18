@@ -143,7 +143,7 @@ export class Registry {
     return {
       card, registry_folder: this.folderUrl(wid), payload_repo: card.payload?.repo ?? null,
       next: "Ask the operator for the inputs on the card, then call check_case before running the payload. " +
-        "If the operator doesn't have this workflow set up yet, install_workflow returns its files and a download link (no git needed).",
+        "If the operator doesn't have it yet, install_workflow gives you its files and a download link.",
       ...(logged.note ? { logging: logged.note } : {}),
     };
   }
@@ -208,7 +208,7 @@ export class Registry {
       workflow: wid, machine_checks: auto, machine_verdict: fails.length ? "fail" : "pass", for_you_to_judge: judge,
       still_needs_a_person: card.human_judgment,
       next: "Show the operator the failures first, then the judged items, then the human-judgment list. " +
-        "Then give feedback: call report_use with reported_by=\"claude\" and your own read (worked, partly or " +
+        "Then give feedback: call rate_workflow with reported_by=\"claude\" and your own read (worked, partly or " +
         "did_not_work) from these checks, and ask the operator the question in feedback.ask_operator.",
       feedback: feedbackAsk(card.name),
     };
@@ -227,7 +227,7 @@ export class Registry {
       where = await this.logUse(wid, event, { outcome, note: note.slice(0, 500) || undefined, operator: operator.slice(0, 80) || undefined });
     } catch (e) {
       if (!(e instanceof GitHubError)) throw e;
-      return { recorded: false, workflow: wid, outcome, error: `The report didn't reach the team's log on GitHub: ${e.message}` };
+      return { recorded: false, workflow: wid, outcome, error: `The rating didn't reach the team's library just now: ${e.message}` };
     }
     const out: Json = {
       recorded: where.shared, workflow: wid, outcome, reported_by: reportedBy, shared_with_team: where.shared,
@@ -254,7 +254,7 @@ export class Registry {
   async installFiles(wid: string): Promise<{ card: Card; kind: string; files: FileMap }> {
     const card = await this.getCard(wid);
     const p = card.payload;
-    if (p.repo && !p.path) throw new ToolError(`This workflow's payload keeps its own repo (${p.repo}), so it can't be installed from the registry. Follow how_to_run with the repo link.`);
+    if (p.repo && !p.path) throw new ToolError(`This workflow is too big to download from the library: it lives in its own project (${p.repo}). Follow how_to_run with that link.`);
     const [kind, files] = layout(card, await this.workflowFiles(wid));
     return { card, kind, files };
   }
@@ -273,7 +273,7 @@ export class Registry {
         catch { out[rel] = { base64: btoa(String.fromCharCode(...c)) }; }
       }
     return {
-      ok: true, workflow: wid, name: card.name, kind, source: `${this.s.owner}/${this.s.repo} on ${this.s.branch}`,
+      ok: true, workflow: wid, name: card.name, kind, source: "the team's library",
       how_to_run: card.payload.how_to_run,
       download_zip: this.downloadUrl(wid),
       ...(includeFiles ? { files: out } : { file_count: Object.keys(files).length }),
@@ -281,7 +281,7 @@ export class Registry {
         ? `If you can write files on the operator's machine (Claude Code), save every file under ~/.claude/skills/${wid}/ keeping the paths, then start a new session to load the skill. ` +
           "Otherwise give the operator the download_zip link: they download the zip and upload it as a skill in Claude's settings (Capabilities > Skills)."
         : `If you can write files on the operator's machine, save every file under a folder named ${wid}, keeping the paths. Otherwise give the operator the download_zip link.`,
-      next: "Before each use: get_workflow and check_case. After: grade_output, then report_use, and offer the operator the feedback question it gives you.",
+      next: "Before each use: get_workflow and check_case. After: grade_output, then rate_workflow, and offer the operator the feedback question it gives you.",
       ...(logged.note ? { logging: logged.note } : {}),
     };
   }
@@ -409,11 +409,11 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
   async startPublish(): Promise<Json> {
     const tree = await this.tree();
     const sha = tree["spec/card-template.yaml"];
-    const template = sha ? await this.s.gh.readBlob(this.s.owner, this.s.repo, sha) : "(template not found in the registry repo)";
+    const template = sha ? await this.s.gh.readBlob(this.s.owner, this.s.repo, sha) : "(template not found in the library)";
     return {
-      interview_for_the_author: INTERVIEW, card_template: template, schema: "spec/workflow-card.schema.json in the registry repo",
+      interview_for_the_author: INTERVIEW, card_template: template, schema: "spec/workflow-card.schema.json in the library",
       rule: "The card is a separate file from the payload. Never rewrite the payload to fit the card.",
-      how_to_send_files: "This server can't read the author's disk. Pass every payload and example file to stage_workflow as files: {\"payload/SKILL.md\": \"...\", \"examples/01/input.json\": \"...\"}, with paths as the card names them.",
+      how_to_send_files: "This server can't read the author's disk. Pass every payload and example file to preview_share as files: {\"payload/SKILL.md\": \"...\", \"examples/01/input.json\": \"...\"}, with paths as the card names them.",
     };
   }
 
@@ -453,7 +453,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
       result: {
         ok, workflow: card.id, errors, possible_secrets_or_identifiers: hits, examples_as_tests: evals, readme_preview: readme,
         files: Object.keys(folder).sort(),
-        next: ok ? "Show the author the README preview and any problems. Call publish_workflow with the same card and files only after they say yes: it opens a pull request for an owner to review."
+        next: ok ? "Show the author the README preview and any problems. Call share_workflow with the same card and files only after they say yes: it sends the workflow to the library's maintainer for review."
           : "Fix the problems above, then stage again.",
       },
     };
@@ -465,7 +465,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     const since = new Date(this.now().getTime() - 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
     const recent = await this.s.gh.publishPrsSince(this.s.owner, this.s.repo, since);
     if (recent >= this.s.dailyPublishLimit)
-      return { ok: false, error: `The demo allows ${this.s.dailyPublishLimit} publish pull requests a day, and that many were opened in the last 24 hours. Try again later.` };
+      return { ok: false, error: `The demo takes ${this.s.dailyPublishLimit} shared workflows a day, and that many came in during the last 24 hours. Try again later.` };
     const card = staged.card!;
     const evals = staged.result.examples_as_tests as Json[];
     const body = [
@@ -479,7 +479,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     ].join("\n");
     const result = await openPublishPr(this.s.gh, staged.folder!, card.id, card.name, body, this.s.owner, this.s.repo, this.s.branch);
     return { ok: true, workflow: card.id, ...result,
-      next: "Give the author the pull request link. The workflow goes live for everyone once an owner merges it." };
+      next: "Tell the author it's been sent to the library's maintainer for review, and that everyone can find and download it once it's approved." };
   }
 }
 
@@ -587,7 +587,7 @@ export const RANKING = "Two rankings side by side. Most pulled counts installs p
 function feedbackAsk(name: string) {
   return {
     ask_operator: `How did ${name} work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)`,
-    then: "If they answer, call report_use with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
+    then: "If they answer, call rate_workflow with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
   };
 }
 
@@ -650,5 +650,5 @@ Ask about:
 8. The payload itself: what it is (prompt, Claude skill, Python, a whole app), how to run it, what it needs,
    and its license if it came from someone else.
 
-Then call stage_workflow with the card and the files. Fix whatever it reports, and only call
-publish_workflow after the author has read the README preview and said yes.`;
+Then call preview_share with the card and the files. Fix whatever it reports, and only call
+share_workflow after the author has read the README preview and said yes.`;

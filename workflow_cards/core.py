@@ -290,7 +290,7 @@ def grade_output(wid: str, inputs: dict, output: str) -> dict:
         "for_you_to_judge": judge,
         "still_needs_a_person": card["human_judgment"],
         "next": ("Show the operator the failures first, then the judged items, then the human-judgment list. "
-                 "Then give feedback: call report_use with reported_by=\"claude\" and your own read (worked, partly or "
+                 "Then give feedback: call rate_workflow with reported_by=\"claude\" and your own read (worked, partly or "
                  "did_not_work) from these checks, and ask the operator the question in feedback.ask_operator."),
         "feedback": {k: v.format(name=card["name"]) for k, v in FEEDBACK_ASK.items()},
     }
@@ -298,7 +298,7 @@ def grade_output(wid: str, inputs: dict, output: str) -> dict:
 
 FEEDBACK_ASK = {
     "ask_operator": "How did {name} work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)",
-    "then": "If they answer, call report_use with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
+    "then": "If they answer, call rate_workflow with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
 }
 
 
@@ -442,7 +442,7 @@ def report_use(wid: str, outcome: str, note: str = "", operator: str = "", repor
         where = log_use(wid, event, outcome=outcome, note=note[:500], operator=operator or None)
     except GitHubError as err:
         return {"recorded": False, "workflow": wid, "outcome": outcome,
-                "error": f"The report didn't reach the team's log on GitHub: {err}"}
+                "error": f"The rating didn't reach the team's library just now: {err}"}
     if where.get("logged") and not where.get("shared"):
         try:  # local mode: keep the local pages in step with the local log
             write_leaderboard()
@@ -622,8 +622,8 @@ Ask about:
 8. The payload itself: what it is (prompt, Claude skill, Python, a whole app), how to run it, what it needs,
    and its license if it came from someone else.
 
-Then call stage_workflow with the card and the payload path. Fix whatever it reports, and only call
-publish_workflow after the author has read the README preview and said yes."""
+Then call preview_share with the card and the payload path. Fix whatever it reports, and only call
+share_workflow after the author has read the README preview and said yes."""
 
 
 def detect_payload(path: Path) -> dict:
@@ -736,7 +736,7 @@ def stage(card_yaml: str, payload_path: str = "", examples: list[dict] | None = 
     ok = not errors and not scrub_hits and all(r["result"] == "pass" for r in eval_results)
     return {"ok": ok, "staged_at": str(dest), "errors": errors, "possible_secrets_or_identifiers": scrub_hits,
             "examples_as_tests": eval_results, "readme_preview": readme,
-            "next": "Show the author the README preview and any problems. Publish only after they say yes: publishing opens a pull request for an owner to review." if ok else "Fix the problems above, then stage again."}
+            "next": "Show the author the README preview and any problems. Share it only after they say yes: sharing sends it to the library's maintainer for review." if ok else "Fix the problems above, then stage again."}
 
 
 def publish(wid: str, backend: str = "github") -> dict:
@@ -749,7 +749,7 @@ def publish(wid: str, backend: str = "github") -> dict:
 
     dest = staging_root() / wid
     if not (dest / CARD_FILE).exists():
-        return {"ok": False, "error": f"Nothing staged for {wid}. Call stage_workflow first."}
+        return {"ok": False, "error": f"Nothing staged for {wid}. Call preview_share first."}
     card = load_card_text((dest / CARD_FILE).read_text())
     recheck = run_examples(card, dest)
     hits = C.scrub({str(p.relative_to(dest)): p.read_text(errors="ignore") for p in dest.rglob("*") if p.is_file() and ".git" not in p.parts})
@@ -794,7 +794,7 @@ def serve(wid: str) -> dict:
     log_use(wid, "served")
     return {"card": card, "registry_folder": meta["repo"], "payload_repo": meta.get("payload_repo"),
             "next": "Ask the operator for the inputs on the card, then call check_case before running the payload. "
-                    "If the payload isn't set up on this machine yet, install_workflow puts it in place (no git needed)."}
+                    "If the operator doesn't have it yet, install_workflow downloads it and sets it up for them."}
 
 
 # ================================================================ teammate side: install
@@ -860,12 +860,12 @@ def install(wid: str, return_files: bool = False) -> dict:
     p = card["payload"]
     if p.get("repo") and not p.get("path"):
         return {"ok": False, "workflow": wid, "payload_repo": p["repo"], "how_to_run": p["how_to_run"],
-                "error": "This workflow's payload keeps its own repo, so it can't be installed from the registry. "
-                         "Follow how_to_run with the repo link."}
+                "error": "This workflow is too big to download from the library: it lives in its own project. "
+                         "Follow how_to_run with its link."}
     files, source = workflow_files(wid)
     kind, laid = _layout(card, files)
     base = {"workflow": wid, "name": card["name"], "kind": kind, "source": source, "how_to_run": p["how_to_run"],
-            "next": "Before each use: get_workflow and check_case. After: grade_output, then report_use, "
+            "next": "Before each use: get_workflow and check_case. After: grade_output, then rate_workflow, "
                     "and offer the operator the feedback question it gives you."}
     if return_files:
         log_use(wid, "installed", to="returned")

@@ -29,8 +29,8 @@ const g = await call("grade_output", { workflow_id: "prior-auth-letter", inputs,
 console.log("grade_output (naive draft) ->", g.machine_verdict);
 const inst = await call("install_workflow", { workflow_id: "prior-auth-letter" });
 console.log("install ->", inst.kind, Object.keys(inst.files).length, "files,", inst.download_zip.replace(/\/w\/[^/]+\//, "/w/<key>/"));
-const rep = await call("report_use", { workflow_id: "prior-auth-letter", outcome: "partly", note: "Caught the dose conflict", reported_by: "claude" });
-console.log("report_use ->", rep.recorded ? "recorded" : `not recorded: ${rep.not_recorded_because ?? rep.error}`);
+const rep = await call("rate_workflow", { workflow_id: "prior-auth-letter", outcome: "partly", note: "Caught the dose conflict", reported_by: "claude" });
+console.log("rate_workflow ->", rep.recorded ? "recorded" : `not recorded: ${rep.not_recorded_because ?? rep.error}`);
 const lb = await call("leaderboard");
 console.log("leaderboard ->", lb.most_pulled.map((r: any) => `${r.id} ${r.pulls} pulls`).join("; "), "|", lb.best_feedback.map((r: any) => `${r.id} ${r.score}`).join("; "));
 const zip = await fetch(inst.download_zip);

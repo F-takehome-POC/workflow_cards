@@ -42,6 +42,8 @@ A card holds:
 
 The server never calls a model. It holds the contract and runs the deterministic checks; the operator's own Claude does the reading and drafting. That keeps the checks auditable and the server cheap to run.
 
+People talk to it in sharing words: look up, download, share, rate. GitHub is where the library lives, but the tools keep it out of the conversation: results link to a workflow's page, a share comes back as "sent to the library's maintainer for review" with a review link, and the server's instructions tell Claude not to bring up repos, branches or pull requests unless someone asks how it works.
+
 **Teammate side**
 
 | Tool | What it does |
@@ -51,16 +53,16 @@ The server never calls a model. It holds the contract and runs the deterministic
 | `install_workflow` | Pulls the workflow straight from the registry and sets it up, no clone or git: a Claude skill goes into `~/.claude/skills/<id>/` (plus a zip to upload in Claude Desktop or claude.ai), anything else into `~/.workflow-cards/installed/<id>/`. Running it again updates the install; it won't overwrite a folder it didn't make. `return_files=true` returns the files instead of writing them, for a hosted server. |
 | `check_case` | Before running: fit signals, missing / invalid / conflicting inputs, and the fit questions to put to the operator. Verdict: `ready`, `ready_with_gaps` or `blocked`. |
 | `grade_output` | After running: machine checks on the output, the items Claude must judge with a quote, and the human-judgment list. |
-| `report_use` | Feedback after a use: worked / partly / didn't, with a note. Claude sends its own read right after grading (`reported_by="claude"`), then asks the operator the card's feedback question and sends their answer (`reported_by="operator"`). Both go to the team's usage log on GitHub. |
+| `rate_workflow` | Feedback after a use: worked / partly / didn't, with a note. Claude sends its own read right after grading (`reported_by="claude"`), then asks the operator the card's feedback question and sends their answer (`reported_by="operator"`). Both go to the team's usage log on GitHub. |
 | `leaderboard` | Two rankings side by side: most pulled (installs plus card reads) and best feedback (people's verdicts, plus Claude's reads at half weight). |
 
 **Author side**
 
 | Tool | What it does |
 |---|---|
-| `start_publish` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples) and detects the payload type. |
-| `stage_workflow` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
-| `publish_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until an owner merges it. `backend="local"` is a dry run that writes the folder on disk only. |
+| `start_sharing` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples) and detects the payload type. |
+| `preview_share` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
+| `share_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until an owner merges it. `backend="local"` is a dry run that writes the folder on disk only. |
 
 ## Hosted: one link, nothing to install
 
@@ -68,7 +70,7 @@ The same ten tools also run as a remote MCP server on Cloudflare Workers ([`work
 
 - **Why TypeScript, not the Python server:** Cloudflare's runtime for Python can't make the Python server's GitHub calls, and the official MCP SDK for TypeScript runs there as is. The port keeps the logic line for line: the tests check that it gives the Python server's answers on both demo cases.
 - **Install, hosted:** the server can't write to the operator's disk, so `install_workflow` returns every file for Claude to save (Claude Code puts a skill in `~/.claude/skills/<id>/`) plus a `download_zip` link to upload as a skill in Claude's settings.
-- **Publish, hosted:** `stage_workflow` and `publish_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until an owner merges it.
+- **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until an owner merges it.
 - **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and publish pull requests at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
 - **Pages:** `/` explains how to connect, `/leaderboard` shows the live board.
 
@@ -88,7 +90,7 @@ Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says wh
 
 ```bash
 cd worker && npm install
-npm test                                              # 21 tests against a fake GitHub, incl. parity with the Python server
+npm test                                              # 23 tests against a fake GitHub, incl. parity with the Python server
 npx tsx test/smoke.ts https://<worker>/mcp/<ACCESS_KEY>   # the whole teammate flow against the live server
 ```
 
@@ -103,7 +105,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 27 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
+python -m pytest -q                     # 28 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 
@@ -168,7 +170,7 @@ To see a pull request appear, change something and publish again, for example a 
 
 Before anything goes up, the card is validated, the files are scanned for secrets and patient identifiers, and the three examples must pass the card's own checks. Publishing changes only that workflow's folder; files dropped from it are removed in the same PR.
 
-In a chat, the author's Claude does the same thing through `start_publish`, `stage_workflow` and `publish_workflow`, and the dry run is `publish_workflow` with `backend="local"`.
+In a chat, the author's Claude does the same thing through `start_sharing`, `preview_share` and `share_workflow`, and the dry run is `share_workflow` with `backend="local"`.
 
 ## Demo runs
 
@@ -193,7 +195,7 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 
 ## What's real and what's stubbed
 
-**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `publish_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
+**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `share_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
 
 **Stubbed or simplified:**
 - The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a merged workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.

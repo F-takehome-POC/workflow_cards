@@ -30,7 +30,8 @@ beforeEach(async () => {
   resetCaches();
   fake = new FakeGitHub();
   await fake.seed(checkoutFiles());
-  clock = new Date("2026-12-18T15:00:00Z");
+  clock = new Date("2027-01-05T15:00:00Z");
+  fake.now = () => clock;
 });
 
 describe("cards and examples", () => {
@@ -80,7 +81,7 @@ describe("teammate side against a fake GitHub", () => {
     const files = fake.files();
     const usage = Object.keys(files).filter((p) => p.startsWith("usage/"));
     expect(usage.length).toBe(before + 1);
-    expect(usage.some((p) => /usage\/prior-auth-letter\/20261218T150000Z-served-[0-9a-f]{6}\.json$/.test(p))).toBe(true);
+    expect(usage.some((p) => /usage\/prior-auth-letter\/20270105T150000Z-served-[0-9a-f]{6}\.json$/.test(p))).toBe(true);
     expect(files["LEADERBOARD.md"]).toContain("## Most pulled");
     expect(files["leaderboard.html"]).toContain("Best feedback");
   });
@@ -95,19 +96,19 @@ describe("teammate side against a fake GitHub", () => {
     expect(lb.find((x) => x.id === "prior-auth-letter")!.installed).toBeGreaterThan(0);
   });
 
-  it("report_use counts on the leaderboard, with Claude's read at half", async () => {
+  it("rate_workflow counts on the leaderboard, with Claude's read at half", async () => {
     const start = (await reg().leaderboard()).find((x) => x.id === "claim-denial-decoder")!.score;
     await reg().reportUse("claim-denial-decoder", "worked", "Clear on the appeal deadline", "", "claude");
-    clock = new Date("2026-12-18T15:01:00Z");
+    clock = new Date("2027-01-05T15:01:00Z");
     await reg().reportUse("claim-denial-decoder", "worked", "", "Ops team", "operator");
     const row = (await reg().leaderboard()).find((x) => x.id === "claim-denial-decoder")!;
     expect(row.score).toBe(start + 1.5);
   });
 
-  it("report_use drops a note that looks like it holds an identifier", async () => {
+  it("rate_workflow drops a note that looks like it holds an identifier", async () => {
     const r = await reg().reportUse("prior-auth-letter", "partly", "Patient SSN 123-45-6789 was missing", "", "operator");
     expect(r.left_out).toContain("note");
-    const event = Object.entries(fake.files()).find(([p]) => p.includes("reported-partly") && p.includes("20261218"))!;
+    const event = Object.entries(fake.files()).find(([p]) => p.includes("reported-partly") && p.includes("20270105"))!;
     expect(event[1]).not.toContain("123-45-6789");
   });
 
@@ -117,7 +118,7 @@ describe("teammate side against a fake GitHub", () => {
     const r = await reg({ dailyEventLimit: 1 }).serve("prior-auth-letter");
     expect(r.card.id).toBe("prior-auth-letter");
     expect(r.logging).toContain("daily limit");
-    const today = Object.keys(fake.files()).filter((p) => p.includes("/20261218T"));
+    const today = Object.keys(fake.files()).filter((p) => p.includes("/20270105T"));
     expect(today.length).toBe(1);
   });
 });
@@ -169,7 +170,7 @@ describe("author side", () => {
     expect(r1.ok).toBe(true);
     const r2 = await reg({ dailyPublishLimit: 1 }).publish(tweak(card, "Two."), files);
     expect(r2.ok).toBe(false);
-    expect(r2.error).toContain("1 publish pull requests a day");
+    expect(r2.error).toContain("1 shared workflows a day");
   });
 });
 
@@ -199,11 +200,31 @@ describe("the Worker over HTTP", () => {
     expect(initBody.result.instructions).toContain("check_case");
     const list: any = await (await rpc("tools/list")).json();
     expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(
-      ["check_case", "get_workflow", "grade_output", "install_workflow", "leaderboard", "publish_workflow", "report_use", "search_workflows", "stage_workflow", "start_publish"]);
+      ["check_case", "get_workflow", "grade_output", "install_workflow", "leaderboard", "preview_share", "rate_workflow", "search_workflows", "share_workflow", "start_sharing"]);
     const call: any = await (await rpc("tools/call", { name: "search_workflows", arguments: { query: "prior auth letter for a biologic" } })).json();
     expect(JSON.parse(call.result.content[0].text)[0].id).toBe("prior-auth-letter");
     const lb: any = await (await rpc("tools/call", { name: "leaderboard", arguments: {} })).json();
     expect(JSON.parse(lb.result.content[0].text).page).toBe("https://wc.example.workers.dev/leaderboard");
+  });
+
+  it("talks about sharing, not GitHub, in everything people see", async () => {
+    const list: any = await (await rpc("tools/list")).json();
+    const init: any = await (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).json();
+    const words = /pull request|\brepo\b|\bbranch|\bcommit|\bmerge|\bgit\b/i;
+    for (const t of list.result.tools) expect(t.description).not.toMatch(words);
+    expect(init.result.instructions.split("How to talk about it")[0]).not.toMatch(/github/i);
+    const get: any = await (await rpc("tools/call", { name: "get_workflow", arguments: { workflow_id: "prior-auth-letter" } })).json();
+    const got = JSON.parse(get.result.content[0].text);
+    expect(got.page).toContain("/workflows/prior-auth-letter");
+    expect(got).not.toHaveProperty("registry_folder");
+    expect(got.next).not.toMatch(words);
+  });
+
+  it("a share comes back as sent for review", async () => {
+    const { forPeople } = await import("../src/server");
+    const r = forPeople({ ok: true, workflow: "x", action: "pull_request_opened", pull_request: "https://example.test/pull/3", branch: "publish/x", new_workflow: true });
+    expect(r).toEqual(expect.objectContaining({ status: "sent_for_review", review_link: "https://example.test/pull/3" }));
+    expect(r).not.toHaveProperty("branch");
   });
 
   it("a tool error comes back as an error result, not a crash", async () => {

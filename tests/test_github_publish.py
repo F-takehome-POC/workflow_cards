@@ -299,7 +299,7 @@ def test_a_report_that_cant_reach_github_says_so(shared, monkeypatch):
     fake_gh = G.GitHub("test-token", transport=broken)
     monkeypatch.setattr(core, "usage_store", lambda: (fake_gh, "F-takehome-POC", "workflow_cards", "main"))
     out = core.report_use("prior-auth-letter", "worked", "synthetic test")
-    assert out["recorded"] is False and "didn't reach the team's log" in out["error"]
+    assert out["recorded"] is False and "didn't reach the team's library" in out["error"]
 
 
 # ------------------------------------------------------------------ install, feedback, two rankings
