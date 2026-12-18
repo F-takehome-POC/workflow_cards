@@ -186,7 +186,7 @@ Both runs use the [prior authorization letter](workflows/prior-auth-letter) work
 | [prior-auth-letter](workflows/prior-auth-letter) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 | [claim-denial-decoder](workflows/claim-denial-decoder) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 
-Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Both were first published as repos of their own ([prior-auth-letter](https://github.com/F-takehome-POC/prior-auth-letter), [claim-denial-decoder](https://github.com/F-takehome-POC/claim-denial-decoder)) before the registry moved to one repo; those repos are superseded by the folders here. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)) shows two lists side by side.
+Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Both were first published as repos of their own before the registry moved to one repo; those repos have since been deleted, and the folders here replace them. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)) shows two lists side by side.
 
 - **Most pulled:** installs plus card reads. It shows what people reach for.
 - **Best feedback:** each verdict scores worked 1, partly 0.5, didn't -1. People's own verdicts count in full; Claude's read of the output after each use counts half, so a workflow gets a signal even when the operator skips the question.
