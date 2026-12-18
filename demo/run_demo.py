@@ -1,4 +1,7 @@
-"""Replay the two demo runs through the real MCP server over stdio and write readable transcripts.
+"""Replay the teammate-side demo run through the real MCP server over stdio and write a readable transcript.
+
+Only cases with a run.json are replayed. Run 2 (demo/runs/2-messy.md) is a record of a live sharing session, so
+it isn't replayed; demo/cases/2-messy stays as fixtures for the tests.
 
 The letters themselves (demo/cases/*/letter.md) were drafted by Claude following payload/SKILL.md from
 the prior-auth-letter registry folder, with the check_case findings in hand. Everything else below is a real tool call.
@@ -125,7 +128,7 @@ async def main():
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()
-            for case in sorted(p for p in CASES.iterdir() if p.is_dir()):
+            for case in sorted(p for p in CASES.iterdir() if (p / "run.json").is_file()):
                 (OUT / f"{case.name}.md").write_text(await run_case(s, case))
                 print("wrote", OUT / f"{case.name}.md")
 

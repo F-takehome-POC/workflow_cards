@@ -135,7 +135,7 @@ Restart Claude Desktop after editing it. Then ask something like *"I need a prio
 
 - **The publish command needs only Python 3.9 and PyYAML.** That's the `python3` that Apple's Command Line Tools install (`xcode-select --install`). `pip install -e .` without `[mcp]` is enough for `workflow-cards doctor` and `publish`.
 - **The MCP server needs Python 3.10 or newer**, because the official `mcp` package does. If `python3 --version` says 3.9, install a current Python from python.org (its macOS installers cover older macOS releases) and make the venv with that one, for example `/usr/local/bin/python3.12 -m venv .venv`.
-- **If Claude Desktop or Claude Code won't run on the Mac,** the server can't be used from it there. The publish command still runs, and the demo transcripts in `demo/runs/` show the teammate side.
+- **If Claude Desktop or Claude Code won't run on the Mac,** the server can't be used from it there. The publish command still runs, and [Run 1](demo/runs/1-ordinary.md) shows the teammate side.
 - **Use the editable install** (`-e`). The server reads the workflows and leaderboard inside this folder, and `git pull` brings in workflows others have shared.
 
 ## Setup: publishing to GitHub
@@ -176,10 +176,12 @@ In a chat, the author's Claude does the same thing through `start_sharing`, `pre
 
 ## Demo runs
 
-Both runs use the [prior authorization letter](workflows/prior-auth-letter) workflow. Tool results in the transcripts are real server output; the letters were drafted by Claude following the payload skill.
+Run 1 is the teammate side: using a shared workflow. Run 2 is the author side: sharing a new one. Tool results in both are real server output.
 
-- **[Run 1: ordinary](demo/runs/1-ordinary.md)**, plaque psoriasis, risankizumab. Every input present and consistent, verdict `ready`, letter passes all checks. The only open items are the submission route and the benefit type.
-- **[Run 2: messy](demo/runs/2-messy.md)**, rheumatoid arthritis, adalimumab biosimilar. `check_case` finds four gaps before anything is drafted: no ICD-10 code, chart and pharmacy fills disagree on the methotrexate start date, the fill dates give a trial under 12 weeks, and sulfasalazine exists only as a relayed phone call. The letter carries each one as a fact to confirm and argues the payer's intolerance exception, which holds whichever date is right. For contrast, a plausible draft written without the card guesses a diagnosis code and states the disputed facts; it fails four machine checks.
+- **[Run 1: ordinary](demo/runs/1-ordinary.md)**, the [prior authorization letter](workflows/prior-auth-letter) workflow on plaque psoriasis, risankizumab. Every input present and consistent, verdict `ready`, letter passes all checks. The only open items are the submission route and the benefit type. The letter was drafted by Claude following the payload skill.
+- **[Run 2: messy](demo/runs/2-messy.md)**: I play both the server's developer and an operator sharing a benefits verification skill. The developer renamed the share tools that afternoon; the operator's connector still had the old names, so sharing failed with no explanation. Claude worked out why, wrote the card, and shared it through the command line once the operator had read the README and said yes.
+
+`demo/run_demo.py` replays Run 1. Run 2 is a record of a live session, so it isn't replayed; the old messy case in `demo/cases/2-messy/` stays as fixtures for the tests.
 
 ## Workflows in the registry
 
@@ -187,8 +189,9 @@ Both runs use the [prior authorization letter](workflows/prior-auth-letter) work
 |---|---|---|
 | [prior-auth-letter](workflows/prior-auth-letter) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
 | [claim-denial-decoder](workflows/claim-denial-decoder) | Claude skill | MIT, by Mohit Aggarwal ([pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)) |
+| [benefits-verification-summary](workflows/benefits-verification-summary) | Claude skill | By Gabe, shared in [Run 2](demo/runs/2-messy.md) |
 
-Cards, examples and checks are new; the payloads are copied unchanged with their licenses. Both were first published as repos of their own before the registry moved to one repo; those repos have since been deleted, and the folders here replace them. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)) shows two lists side by side.
+Cards, examples and checks are new; the first two payloads are copied unchanged with their licenses. Those two were first published as repos of their own before the registry moved to one repo; those repos have since been deleted, and the folders here replace them. Ranking: [LEADERBOARD.md](LEADERBOARD.md) (also [leaderboard.html](leaderboard.html)) shows two lists side by side.
 
 - **Most pulled:** installs plus card reads. It shows what people reach for.
 - **Best feedback:** each verdict scores worked 1, partly 0.5, didn't -1. People's own verdicts count in full; Claude's read of the output after each use counts half, so a workflow gets a signal even when the operator skips the question.
@@ -202,7 +205,7 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 **Stubbed or simplified:**
 - The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a shared workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
 - Search is keyword ranking (BM25), fine for tens of cards. Past that, add embeddings over the card text.
-- The live publish is tested against a fake GitHub (new workflow, update with a removed file, nothing changed, someone else saving at the same moment, a card whose payload keeps its own repo) and hasn't yet run against the real one. The earlier repo-per-workflow publish did run for real; the usage log is tested against the fake (including two reports at once).
+- The live publish is tested against a fake GitHub (new workflow, update with a removed file, nothing changed, someone else saving at the same moment, a card whose payload keeps its own repo). It has run against the real one once, through `workflow-cards publish` ([Run 2](demo/runs/2-messy.md)); the hosted server's `share_workflow` hasn't yet. The earlier repo-per-workflow publish did run for real; the usage log is tested against the fake (including two reports at once).
 - The hosted server is tested in Cloudflare's own runtime on this machine against a fake GitHub, including the full teammate and author flows; it hasn't yet run against the real GitHub org.
 - No per-person auth or per-team permissions: one shared access key for the demo. Every reader can see every card.
 - Outcome reports in the demo are simulated.
