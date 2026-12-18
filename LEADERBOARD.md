@@ -6,7 +6,7 @@ Two rankings side by side. Most pulled counts installs plus card reads. Best fee
 
 | # | Workflow | Installs | Card reads | Pulls |
 |---|---|---|---|---|
-| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 1 | 3 | 4 |
+| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 2 | 3 | 5 |
 | 2 | [Claim denial decoder and appeal](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder) | 0 | 0 | 0 |
 
 ## Best feedback
@@ -16,4 +16,4 @@ Two rankings side by side. Most pulled counts installs plus card reads. Best fee
 | 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 1 | 1 | 0 | 0 / 1 / 0 | 1.75 |
 | 2 | [Claim denial decoder and appeal](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder) | 0 | 0 | 0 | 0 / 0 / 0 | 0 |
 
-_Generated 2026-12-18T17:34:03Z from the usage/ folder, one file per event._
+_Generated 2026-12-18T17:34:10Z from the usage/ folder, one file per event._
