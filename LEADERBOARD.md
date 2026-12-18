@@ -13,7 +13,7 @@ Two rankings side by side. Most pulled counts installs plus card reads. Best fee
 
 | # | Workflow | Worked | Partly | Didn't | Claude's read (worked / partly / didn't) | Score |
 |---|---|---|---|---|---|---|
-| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 1 | 1 | 0 | 0 / 1 / 0 | 1.75 |
+| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 1 | 1 | 0 | 0 / 2 / 0 | 2 |
 | 2 | [Claim denial decoder and appeal](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder) | 0 | 0 | 0 | 0 / 0 / 0 | 0 |
 
-_Generated 2026-12-18T20:58:53Z from the usage/ folder, one file per event._
+_Generated 2026-12-18T20:58:57Z from the usage/ folder, one file per event._

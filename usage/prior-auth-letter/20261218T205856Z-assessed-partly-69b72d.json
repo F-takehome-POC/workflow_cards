@@ -1,0 +1,8 @@
+{
+  "ts": "2026-12-18T20:58:56Z",
+  "workflow": "prior-auth-letter",
+  "event": "assessed",
+  "via": "hosted",
+  "outcome": "partly",
+  "note": "Caught the dose conflict"
+}
