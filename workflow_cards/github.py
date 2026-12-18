@@ -4,8 +4,8 @@ No git binary and no gh CLI: one token, plain HTTPS, so publish behaves the same
 The token comes from the environment or ~/.workflow-cards/config.json, never from the conversation.
 
 Token: a fine-grained personal access token whose resource owner is the organization, limited to the
-workflow_cards repo, with Repository permissions -> Contents: Read and write, Pull requests: Read and write
-(Metadata: Read is added for you). It never creates repos, so it needs no Administration permission.
+workflow_cards repo, with Repository permissions -> Contents: Read and write
+(Metadata: Read is added for you), and nothing else. It never creates repos, so it needs no Administration permission.
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ class GitHub:
         msg = data.get("message", "")
         hint = {
             401: "The token is invalid or expired.",
-            403: "The token can't do this. It needs Contents and Pull requests read/write on the registry repo, "
+            403: "The token can't do this. It needs Contents read/write on the registry repo, "
                  "and the organization may need to approve the token (Organization settings > Personal access tokens > Pending requests).",
             404: "Not found, or the token can't see it. Check the organization name and that the token's resource owner is that organization.",
             422: "GitHub rejected the request.",
@@ -166,39 +166,43 @@ def collect_files(folder: Path) -> dict[str, bytes]:
     return out
 
 
-def open_publish_pr(folder: Path, wid: str, title: str, body: str, owner: str, repo: str, base: str,
-                    gh: GitHub) -> dict:
-    """Propose workflows/<wid>/ = the contents of `folder` as a pull request against `base`.
+def save_workflow(folder: Path, wid: str, title: str, body: str, owner: str, repo: str, branch: str,
+                  gh: GitHub, tries: int = 5) -> dict:
+    """Save workflows/<wid>/ = the contents of `folder` straight onto `branch`, live at once.
 
-    One commit on a new branch: files in the folder are added or replaced, files under workflows/<wid>/ that the
-    folder no longer has are removed, and nothing outside that folder changes. If main already holds exactly this,
-    no branch or pull request is made."""
-    import datetime
+    One commit: files in the folder are added or replaced, files under workflows/<wid>/ that the folder no longer
+    has are removed, and nothing outside that folder changes. If someone else committed first, it starts again
+    from the new tip. If the branch already holds exactly this, nothing is written."""
     prefix = f"workflows/{wid}/"
     api = f"/repos/{owner}/{repo}"
-    parent = gh.req("GET", f"{api}/git/ref/heads/{base}")["object"]["sha"]
-    base_tree = gh.req("GET", f"{api}/git/commits/{parent}")["tree"]["sha"]
-    existing = gh.list_tree(owner, repo, base, prefix)
+    after = f"https://github.com/{owner}/{repo}/tree/{branch}/{prefix.rstrip('/')}"
     files = collect_files(folder)
-    entries = []
-    for rel, content in sorted(files.items()):
-        if existing.get(prefix + rel) == git_blob_sha(content):
-            continue  # main already has this exact file
-        blob = gh.req("POST", f"{api}/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
-        entries.append({"path": prefix + rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-    for path in sorted(existing):
-        if path[len(prefix):] not in files:
-            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})  # removed from the folder
-    after = f"https://github.com/{owner}/{repo}/tree/{base}/{prefix.rstrip('/')}"
-    if not entries:
-        return {"action": "unchanged", "folder": after,
-                "note": f"{owner}/{repo} already has exactly this version of {wid}; no pull request needed."}
-    tree = gh.req("POST", f"{api}/git/trees", {"base_tree": base_tree, "tree": entries})
-    verb = "Update" if existing else "Add"
-    commit = gh.req("POST", f"{api}/git/commits", {"message": f"{verb} workflow: {title}", "tree": tree["sha"], "parents": [parent]})
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    branch = f"publish/{wid}-{stamp}-{os.urandom(2).hex()}"
-    gh.req("POST", f"{api}/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
-    pr = gh.req("POST", f"{api}/pulls", {"title": f"{verb} workflow: {title}", "head": branch, "base": base, "body": body})
-    return {"action": "pull_request_opened", "pull_request": pr["html_url"], "number": pr["number"],
-            "branch": branch, "new_workflow": not existing, "files_changed": len(entries), "folder_after_merge": after}
+    last = None
+    for attempt in range(tries):
+        parent = gh.req("GET", f"{api}/git/ref/heads/{branch}")["object"]["sha"]
+        base_tree = gh.req("GET", f"{api}/git/commits/{parent}")["tree"]["sha"]
+        existing = gh.list_tree(owner, repo, parent, prefix)
+        entries = []
+        for rel, content in sorted(files.items()):
+            if existing.get(prefix + rel) == git_blob_sha(content):
+                continue  # the library already has this exact file
+            blob = gh.req("POST", f"{api}/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+            entries.append({"path": prefix + rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        for path in sorted(existing):
+            if path[len(prefix):] not in files:
+                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})  # removed from the folder
+        if not entries:
+            return {"action": "unchanged", "folder": after, "note": f"{owner}/{repo} already has exactly this version of {wid}."}
+        is_new = not existing
+        tree = gh.req("POST", f"{api}/git/trees", {"base_tree": base_tree, "tree": entries})
+        message = f"{'Add' if is_new else 'Update'} workflow: {title}\n\n{body}"
+        commit = gh.req("POST", f"{api}/git/commits", {"message": message, "tree": tree["sha"], "parents": [parent]})
+        try:
+            gh.req("PATCH", f"{api}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False})
+            return {"action": "saved", "commit": commit["sha"], "new_workflow": is_new, "files_changed": len(entries), "folder": after}
+        except GitHubError as e:  # someone else committed in between: start again from the new tip
+            if "GitHub 422" not in str(e) and "GitHub 409" not in str(e):
+                raise
+            last = e
+            time.sleep(0.5 * (attempt + 1))
+    raise GitHubError(f"Couldn't save {wid} to {owner}/{repo} after {tries} tries: {last}")

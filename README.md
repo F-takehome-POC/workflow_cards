@@ -22,7 +22,7 @@ workflows/prior-auth-letter/
 
 A payload that's a full app with its own tests and deploys can keep its own repo: its card says `payload.repo: https://github.com/...` instead of `payload.path`, and the registry folder holds just the card, README and examples.
 
-**Publishing is a pull request.** `publish` opens a PR that adds or updates `workflows/<id>/`, with the check results in its description. The library's maintainers review it: [`.github/CODEOWNERS`](.github/CODEOWNERS) asks a maintainer team, not the person who shared the workflow, and the merge history is the audit trail. A change to an existing workflow goes the same way, whoever proposes it. Search, fit checks and the leaderboard read what's on `main`.
+**Sharing is live at once.** `publish` saves `workflows/<id>/` straight onto `main` in one commit, with the check results in the commit message, so a new workflow or a change to one is in search, fit checks and the leaderboard right away. Anyone can share a change to an existing workflow, not only whoever shared it first. The gate is the automatic checks (valid card, secret and patient-identifier scan, examples pass), not a person; the commit history is the audit trail, and the library's maintainers look after upkeep afterwards.
 
 The payload can be anything. The card is the same shape for all of them, so one tool can find, check and grade any workflow without knowing how it's built. The card format is in [`spec/workflow-card.schema.json`](spec/workflow-card.schema.json), with a fill-in template in [`spec/card-template.yaml`](spec/card-template.yaml).
 
@@ -42,7 +42,7 @@ A card holds:
 
 The server never calls a model. It holds the contract and runs the deterministic checks; the operator's own Claude does the reading and drafting. That keeps the checks auditable and the server cheap to run.
 
-People talk to it in sharing words: look up, download, share, rate. GitHub is where the library lives, but the tools keep it out of the conversation: results link to a workflow's page, a share comes back as "sent to the library's maintainer for review" with a review link, and the server's instructions tell Claude not to bring up repos, branches or pull requests unless someone asks how it works.
+People talk to it in sharing words: look up, download, share, rate. GitHub is where the library lives, but the tools keep it out of the conversation: results link to a workflow's page, a share comes back as "live in the library", and the server's instructions tell Claude not to bring up repos, branches or pull requests unless someone asks how it works.
 
 **Teammate side**
 
@@ -62,7 +62,7 @@ People talk to it in sharing words: look up, download, share, rate. GitHub is wh
 |---|---|
 | `start_sharing` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples) and detects the payload type. |
 | `preview_share` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
-| `share_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until a library maintainer merges it. `backend="local"` is a dry run that writes the folder on disk only. |
+| `share_workflow` | After the author approves the README preview: saves `workflows/<id>/` straight into the registry through the GitHub API, live at once. `backend="local"` is a dry run that writes the folder on disk only. |
 
 ## Hosted: one link, nothing to install
 
@@ -70,13 +70,13 @@ The same ten tools also run as a remote MCP server on Cloudflare Workers ([`work
 
 - **Why TypeScript, not the Python server:** Cloudflare's runtime for Python can't make the Python server's GitHub calls, and the official MCP SDK for TypeScript runs there as is. The port keeps the logic line for line: the tests check that it gives the Python server's answers on both demo cases.
 - **Install, hosted:** the server can't write to the operator's disk, so `install_workflow` returns every file for Claude to save (Claude Code puts a skill in `~/.claude/skills/<id>/`) plus a `download_zip` link to upload as a skill in Claude's settings.
-- **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until a library maintainer merges it.
-- **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and publish pull requests at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
+- **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check, then saves the workflow straight into the library.
+- **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and shared workflows at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
 - **Pages:** `/` explains how to connect, `/leaderboard` shows the live board.
 
 ### Setting it up (once, about 10 minutes)
 
-1. **Make the GitHub key.** In GitHub, create a fine-grained personal access token with resource owner **F-takehome-POC**, access to **workflow_cards** only, and repository permissions **Contents: Read and write** and **Pull requests: Read and write**. Copy it; don't paste it anywhere else.
+1. **Make the GitHub key.** In GitHub, create a fine-grained personal access token with resource owner **F-takehome-POC**, access to **workflow_cards** only, and repository permission **Contents: Read and write**. No other permissions are needed. Copy it; don't paste it anywhere else.
 2. **Make a free Cloudflare account** and open **Workers & Pages**.
 3. **Connect the repo:** Create > Import a repository > GitHub, pick `F-takehome-POC/workflow_cards`. Name the Worker `workflow-cards`, set **Root directory** (under advanced settings) to `worker`, and keep the deploy command `npx wrangler deploy`. Deploy. Every push to `main` now redeploys by itself.
 4. **Add the two secrets** on the new Worker, under Settings > Variables and Secrets, type **Secret**:
@@ -85,6 +85,8 @@ The same ten tools also run as a remote MCP server on Cloudflare Workers ([`work
 5. **Connect Claude:** in Claude, Settings > Connectors > Add custom connector, with the URL `https://workflow-cards.<your-subdomain>.workers.dev/mcp/<ACCESS_KEY>`. Give reviewers the same URL.
 
 Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says what's missing if a secret isn't set.
+
+**Keeping it up to date.** If the Worker was deployed by hand with `wrangler deploy` instead of step 3, it keeps running the version it was deployed with. Either connect the repo (on the Worker: Settings > Build > Connect, root directory `worker`), or redeploy by hand after each change: `git pull`, then `cd worker && npx wrangler deploy`. Every rating and download also saves to `main`, so with the repo connected, set the build's **watch paths** to `worker/*` and `spec/*` to skip rebuilding for those.
 
 ### Testing it
 
@@ -134,18 +136,18 @@ Restart Claude Desktop after editing it. Then ask something like *"I need a prio
 - **The publish command needs only Python 3.9 and PyYAML.** That's the `python3` that Apple's Command Line Tools install (`xcode-select --install`). `pip install -e .` without `[mcp]` is enough for `workflow-cards doctor` and `publish`.
 - **The MCP server needs Python 3.10 or newer**, because the official `mcp` package does. If `python3 --version` says 3.9, install a current Python from python.org (its macOS installers cover older macOS releases) and make the venv with that one, for example `/usr/local/bin/python3.12 -m venv .venv`.
 - **If Claude Desktop or Claude Code won't run on the Mac,** the server can't be used from it there. The publish command still runs, and the demo transcripts in `demo/runs/` show the teammate side.
-- **Use the editable install** (`-e`). The server reads the workflows and leaderboard inside this folder, and `git pull` brings in workflows others have merged.
+- **Use the editable install** (`-e`). The server reads the workflows and leaderboard inside this folder, and `git pull` brings in workflows others have shared.
 
 ## Setup: publishing to GitHub
 
-Publishing needs one credential that belongs to the team's GitHub organization (here, `F-takehome-POC`). It lives on the machine that runs the server, never in a chat. It can't create or delete repos: it only proposes changes to the registry and writes the usage log.
+Publishing needs one credential that belongs to the team's GitHub organization (here, `F-takehome-POC`). It lives on the machine that runs the server, never in a chat. It can't create or delete repos: it only writes workflow folders and the usage log in the registry.
 
 1. **Make the token.** On GitHub, open Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
    - Resource owner: `F-takehome-POC`
    - Repository access: Only select repositories > `workflow_cards`
-   - Repository permissions: Contents **Read and write**, Pull requests **Read and write** (Metadata read is added for you). No Administration.
+   - Repository permissions: Contents **Read and write** (Metadata read is added for you). Nothing else: no Pull requests, no Administration.
    - If the organization requires approval, approve it under the organization's Settings > Personal access tokens > Pending requests.
-   - Contents write is for the team's usage log (the `usage/` folder) and the publish branches; Pull requests write is for opening the PR.
+   - Contents write is for saving shared workflows and the team's usage log (the `usage/` folder).
 2. **Put it where the server reads it.** Either a config file:
 
    ```bash
@@ -163,12 +165,12 @@ Publishing needs one credential that belongs to the team's GitHub organization (
 
 ```bash
 workflow-cards publish workflows/claim-denial-decoder --dry-run   # builds the folder in a scratch copy, touches nothing on GitHub
-workflow-cards publish workflows/claim-denial-decoder             # "already has exactly this version": main matches, so no PR
+workflow-cards publish workflows/claim-denial-decoder             # "already has exactly this version": nothing new to save
 ```
 
-To see a pull request appear, change something and publish again, for example a line in `workflows/claim-denial-decoder/workflow-card.yaml`, or a copy of a workflow folder with a new `id`. The command prints the PR link. Merge it on GitHub and the change is live for everyone.
+To see a share go live, change something and publish again, for example a line in `workflows/claim-denial-decoder/workflow-card.yaml`, or a copy of a workflow folder with a new `id`. The command prints the workflow's page, and the change is live for everyone at once.
 
-Before anything goes up, the card is validated, the files are scanned for secrets and patient identifiers, and the three examples must pass the card's own checks. Publishing changes only that workflow's folder; files dropped from it are removed in the same PR.
+Before anything goes up, the card is validated, the files are scanned for secrets and patient identifiers, and the three examples must pass the card's own checks. Publishing changes only that workflow's folder; files dropped from it are removed in the same commit.
 
 In a chat, the author's Claude does the same thing through `start_sharing`, `preview_share` and `share_workflow`, and the dry run is `share_workflow` with `backend="local"`.
 
@@ -195,12 +197,12 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 
 ## What's real and what's stubbed
 
-**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `share_workflow` tool open a pull request on the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
+**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `share_workflow` tool save the workflow straight into the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
 
 **Stubbed or simplified:**
-- The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a merged workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
+- The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a shared workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
 - Search is keyword ranking (BM25), fine for tens of cards. Past that, add embeddings over the card text.
-- The pull request publish is tested against a fake GitHub (new workflow, update with a removed file, nothing changed, a card whose payload keeps its own repo) and hasn't yet run against the real one. The earlier repo-per-workflow publish did run for real; the usage log is tested against the fake (including two reports at once).
+- The live publish is tested against a fake GitHub (new workflow, update with a removed file, nothing changed, someone else saving at the same moment, a card whose payload keeps its own repo) and hasn't yet run against the real one. The earlier repo-per-workflow publish did run for real; the usage log is tested against the fake (including two reports at once).
 - The hosted server is tested in Cloudflare's own runtime on this machine against a fake GitHub, including the full teammate and author flows; it hasn't yet run against the real GitHub org.
 - No per-person auth or per-team permissions: one shared access key for the demo. Every reader can see every card.
 - Outcome reports in the demo are simulated.

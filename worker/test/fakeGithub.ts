@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { b64, gitBlobSha, unb64 } from "../src/github";
 
-type Commit = { tree: string; parents: string[]; message: string };
+type Commit = { tree: string; parents: string[]; message: string; date: string };
 
 export class FakeGitHub {
   blobs = new Map<string, Uint8Array>();
@@ -32,7 +32,7 @@ export class FakeGitHub {
     const t = this.id();
     this.trees.set(t, tree);
     const c = this.id();
-    this.commits.set(c, { tree: t, parents: [], message: "seed" });
+    this.commits.set(c, { tree: t, parents: [], message: "seed", date: "2000-01-01T00:00:00Z" });
     this.refs.set(branch, c);
   }
 
@@ -93,7 +93,7 @@ export class FakeGitHub {
     }
     if (method === "POST" && rest === "/git/commits") {
       const c = this.id();
-      this.commits.set(c, { tree: body.tree, parents: body.parents, message: body.message });
+      this.commits.set(c, { tree: body.tree, parents: body.parents, message: body.message, date: this.now().toISOString().replace(/\.\d{3}Z$/, "Z") });
       return json(201, { sha: c });
     }
     if (method === "PATCH" && (m = rest.match(/^\/git\/refs\/heads\/(.+)$/))) {
@@ -116,6 +116,15 @@ export class FakeGitHub {
       return json(201, pr);
     }
     if (method === "GET" && rest === "/pulls") return json(200, [...this.pulls].reverse());
+    if (method === "GET" && rest === "/commits") {
+      const since = u.searchParams.get("since") ?? "";
+      const out: any[] = [];
+      for (let c = this.refs.get(u.searchParams.get("sha") ?? "main"); c; c = this.commits.get(c)?.parents[0]) {
+        const commit = this.commits.get(c)!;
+        if (commit.date >= since) out.push({ sha: c, commit: { message: commit.message, committer: { date: commit.date } } });
+      }
+      return json(200, out);
+    }
     return json(404, { message: `fake GitHub has no ${method} ${rest}` });
   };
 }

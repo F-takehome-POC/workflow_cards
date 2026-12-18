@@ -86,17 +86,18 @@ def test_what_people_see_talks_about_sharing_not_github():
     import re
     from workflow_cards import server
     words = re.compile(r"pull request|\brepo\b|\bbranch|\bcommit|\bmerge|\bgit\b", re.I)
-    shared = server.for_people({"ok": True, "workflow": "x", "action": "pull_request_opened",
-                                "pull_request": "https://example.test/pull/3", "branch": "publish/x", "new_workflow": True})
-    assert shared["status"] == "sent_for_review" and shared["review_link"].endswith("/pull/3") and "branch" not in shared
+    shared = server.for_people({"ok": True, "workflow": "x", "action": "saved", "commit": "abc123",
+                                "folder": "https://example.test/x", "new_workflow": True, "files_changed": 4})
+    assert shared["status"] == "live" and shared["page"] == "https://example.test/x" and "commit" not in shared
+    assert "review" not in json.dumps(shared)
     assert server.for_people({"repo": "u", "registry_folder": "u", "card": {"payload": {"repo": "keep"}}}) == \
         {"page": "u", "card": {"payload": {"repo": "keep"}}}
     assert not words.search(server.INSTRUCTIONS.split("How to talk about it")[0])
 
 
-def test_changes_go_to_library_maintainers_not_the_author():
+def test_every_share_is_live_and_upkeep_is_the_maintainers_job():
     from workflow_cards import server
     assert "anyone can share a change to an existing one" in server.INSTRUCTIONS
     assert "maintainers' job, not theirs" in server.INSTRUCTIONS
-    owners = (ROOT / ".github" / "CODEOWNERS").read_text()
-    assert "/workflows/ @F-takehome-POC/workflow-library-maintainers" in owners
+    assert "live right away" in server.INSTRUCTIONS and "for review" not in server.INSTRUCTIONS
+    assert not (ROOT / ".github" / "CODEOWNERS").exists()  # no review gate

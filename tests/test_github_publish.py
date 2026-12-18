@@ -12,11 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeRegistry:
-    """A fake F-takehome-POC/workflow_cards: main's files, plus the branches and pull requests a publish makes."""
+    """A fake F-takehome-POC/workflow_cards: main's files, and the commit a share saves onto main."""
 
     def __init__(self, files=None):
         self.files = dict(files or {"README.md": b"registry\n"})  # main, path -> bytes
         self.calls, self.blobs, self.refs, self.pulls = [], {}, {}, []
+        self.moved_by_someone_else = 0  # how many times main moves under a share before it saves
         self.tree = self.commit = None
 
     def __call__(self, method, url, body, headers):
@@ -30,7 +31,7 @@ class FakeRegistry:
             return 200, {"object": {"sha": "main0"}}
         if method == "GET" and path == f"{base}/git/commits/main0":
             return 200, {"tree": {"sha": "maintree"}}
-        if method == "GET" and path == f"{base}/git/trees/main?recursive=1":
+        if method == "GET" and path in (f"{base}/git/trees/main?recursive=1", f"{base}/git/trees/main0?recursive=1"):
             return 200, {"tree": [{"path": p, "type": "blob", "sha": G.git_blob_sha(c)} for p, c in self.files.items()]}
         if method == "GET" and path.startswith(f"{base}/git/blobs/"):
             sha = path.rsplit("/", 1)[1]
@@ -48,14 +49,15 @@ class FakeRegistry:
             assert body["parents"] == ["main0"] and body["tree"] == "newtree"
             self.commit = body
             return 201, {"sha": "commit1"}
-        if method == "POST" and path == f"{base}/git/refs":
-            assert body["sha"] == "commit1"
-            self.refs[body["ref"]] = body["sha"]
-            return 201, {}
-        if method == "POST" and path == f"{base}/pulls":
-            self.pulls.append(body)
-            n = len(self.pulls)
-            return 201, {"number": n, "html_url": f"https://github.com/F-takehome-POC/workflow_cards/pull/{n}"}
+        if method == "PATCH" and path == f"{base}/git/refs/heads/main":
+            assert body == {"sha": "commit1", "force": False}  # a fast-forward only, never a force
+            if self.moved_by_someone_else:
+                self.moved_by_someone_else -= 1
+                return 422, {"message": "Update is not a fast forward"}
+            self.refs["main"] = body["sha"]
+            return 200, {"object": {"sha": body["sha"]}}
+        if method == "POST" and (path == f"{base}/pulls" or path == f"{base}/git/refs"):
+            raise AssertionError("sharing never opens a branch or a pull request")
         return 500, {"message": f"unexpected {method} {path}"}
 
     def writes(self):
@@ -71,25 +73,33 @@ def on_main(folder, wid="prior-auth-letter"):
     return {f"workflows/{wid}/{rel}": c for rel, c in G.collect_files(folder).items()}
 
 
-def open_pr(fake, folder, wid="prior-auth-letter"):
+def share(fake, folder, wid="prior-auth-letter"):
     gh = G.GitHub("test-token", transport=fake)
-    return G.open_publish_pr(folder, wid, "Prior authorization letter", "body", "F-takehome-POC", "workflow_cards", "main", gh)
+    G.time.sleep, real_sleep = (lambda s: None), G.time.sleep
+    try:
+        return G.save_workflow(folder, wid, "Prior authorization letter", "body", "F-takehome-POC", "workflow_cards", "main", gh)
+    finally:
+        G.time.sleep = real_sleep
 
 
-def test_new_workflow_opens_a_pull_request_into_the_registry(folder):
+def test_new_workflow_goes_live_on_main_at_once(folder):
     fake = FakeRegistry()
-    out = open_pr(fake, folder)
-    assert out["action"] == "pull_request_opened" and out["new_workflow"]
-    assert out["pull_request"].endswith("/workflow_cards/pull/1")
+    out = share(fake, folder)
+    assert out["action"] == "saved" and out["new_workflow"] and out["commit"] == "commit1"
+    assert fake.refs["main"] == "commit1"  # main moved: it's live
     paths = {e["path"] for e in fake.tree}
     assert paths == set(on_main(folder))  # every file of the folder, under workflows/<id>/, nothing else
     assert "workflows/prior-auth-letter/payload/LICENSE" in paths
-    pr = fake.pulls[0]
-    assert pr["base"] == "main" and pr["head"].startswith("publish/prior-auth-letter-")
-    assert f"refs/heads/{pr['head']}" in fake.refs
-    assert pr["title"] == "Add workflow: Prior authorization letter"
-    assert not any(c[0] == "PATCH" for c in fake.calls)  # main itself is never moved; merging is the owner's step
+    assert fake.commit["message"].startswith("Add workflow: Prior authorization letter")
     assert not any("/orgs/" in c[1] or c[1] == "/user/repos" for c in fake.calls)  # no repo is ever created
+
+
+def test_a_share_starts_again_if_someone_else_saved_first(folder):
+    fake = FakeRegistry()
+    fake.moved_by_someone_else = 1
+    out = share(fake, folder)
+    assert out["action"] == "saved" and fake.refs["main"] == "commit1"
+    assert sum(1 for c in fake.calls if c[0] == "PATCH") == 2
 
 
 def test_update_changes_only_what_changed_and_removes_dropped_files(folder):
@@ -98,19 +108,19 @@ def test_update_changes_only_what_changed_and_removes_dropped_files(folder):
     files["workflows/prior-auth-letter/notes-from-v1.md"] = b"dropped since\n"
     files["workflows/claim-denial-decoder/workflow-card.yaml"] = b"someone else's workflow\n"
     fake = FakeRegistry({"README.md": b"registry\n", **files})
-    out = open_pr(fake, folder)
-    assert out["action"] == "pull_request_opened" and not out["new_workflow"] and out["files_changed"] == 2
+    out = share(fake, folder)
+    assert out["action"] == "saved" and not out["new_workflow"] and out["files_changed"] == 2
     assert {(e["path"], e["sha"] is None) for e in fake.tree} == {
         ("workflows/prior-auth-letter/README.md", False),
         ("workflows/prior-auth-letter/notes-from-v1.md", True)}
     assert len(fake.blobs) == 1  # unchanged files aren't uploaded again
-    assert fake.pulls[0]["title"].startswith("Update workflow:")
+    assert fake.commit["message"].startswith("Update workflow:")
 
 
-def test_publishing_what_main_already_has_opens_nothing(folder):
+def test_sharing_what_main_already_has_writes_nothing(folder):
     fake = FakeRegistry({"README.md": b"registry\n", **on_main(folder)})
-    out = open_pr(fake, folder)
-    assert out["action"] == "unchanged" and "no pull request" in out["note"]
+    out = share(fake, folder)
+    assert out["action"] == "unchanged" and "already has exactly this version" in out["note"]
     assert fake.writes() == []
 
 
@@ -125,9 +135,9 @@ def test_publish_end_to_end_from_the_cli(tmp_path, monkeypatch, capsys, folder):
     monkeypatch.setattr(G, "CONFIG_PATH", tmp_path / "none.json")
     assert cli.main(["publish", str(folder)]) == 0
     out = capsys.readouterr().out
-    assert "Opened pull request #1 (new workflow" in out
-    body = fake.pulls[0]["body"]
-    assert "3 of 3 pass" in body and "clean" in body and "Merging this publishes" in body
+    assert "Shared (new workflow" in out and "live in the library" in out
+    body = fake.commit["message"]
+    assert "3 of 3 pass" in body and "clean" in body
 
 
 def test_a_card_can_point_to_a_payload_that_keeps_its_own_repo(tmp_path, monkeypatch, folder):
@@ -167,8 +177,8 @@ def test_cards_on_main_are_what_search_sees(monkeypatch, folder):
 
 def test_permission_error_explains_the_fix():
     gh = G.GitHub("test-token", transport=lambda *a: (403, {"message": "Resource not accessible by personal access token"}))
-    with pytest.raises(G.GitHubError, match="Contents and Pull requests"):
-        gh.req("POST", "/repos/F-takehome-POC/workflow_cards/pulls", {})
+    with pytest.raises(G.GitHubError, match="Contents read/write"):
+        gh.req("PATCH", "/repos/F-takehome-POC/workflow_cards/git/refs/heads/main", {})
 
 
 def test_missing_token_is_a_clear_error():

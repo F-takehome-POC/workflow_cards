@@ -13,8 +13,8 @@ stays with a person, so a teammate who didn't write it can use it safely.
 
 How to talk about it: use plain sharing words, the person's own word for these things (skills, workflows, tools)
 and verbs like look up, download, share and rate. The library happens to be stored on GitHub, but don't mention
-GitHub, repos, branches, commits or pull requests unless the person asks how it works. Shared workflows go to the
-library's maintainer for review before everyone can see them.
+GitHub, repos, branches, commits or pull requests unless the person asks how it works. Shared workflows go straight into the
+library and are live right away.
 
 Using a workflow: search_workflows -> get_workflow -> install_workflow (first time only) -> collect inputs ->
 check_case -> run it -> grade_output -> rating. Never skip check_case or grade_output, and always show the person the
@@ -27,12 +27,12 @@ the person grade_output's feedback question. If they answer, call rate_workflow 
 reported_by="operator". Never put patient details in a note.
 
 Sharing a workflow: start_sharing -> interview the author -> preview_share -> author reads the preview ->
-share_workflow, which sends it to the library's maintainer for review.
+share_workflow, which puts it live in the library right away.
 
 Improving a workflow: anyone can share a change to an existing one, not only whoever shared it first. Get it with
 get_workflow, make the change with the person, then preview_share and share_workflow with the same id. The change
-goes to the library's maintainers for review, just like a new workflow. Whoever shared a workflow gets the credit;
-reviewing and keeping it up to date is the maintainers' job, not theirs.
+is live right away, just like a new workflow. Whoever shared a workflow gets the credit; keeping it up to date is the
+library maintainers' job, not theirs.
 
 This is a demo with synthetic data only. Never send real patient information to it.`;
 
@@ -41,14 +41,13 @@ type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 // Words people shouldn't have to see. The logic underneath keeps its own names; only what the tools hand back changes.
 const RENAME: Record<string, string> = { repo: "page", registry_folder: "page", payload_repo: "payload_link" };
 
-/** Tool results in sharing words: links to a workflow's page, not its repo; a share "sent for review", not a PR. */
+/** Tool results in sharing words: links to a workflow's page, not its repo; a share "live in the library". */
 export function forPeople(x: any): any {
   if (Array.isArray(x)) return x.map(forPeople);
   if (!x || typeof x !== "object") return x;
-  if (x.action === "pull_request_opened")
-    return { ok: true, workflow: x.workflow, status: "sent_for_review", new_workflow: x.new_workflow, review_link: x.pull_request,
-      what_happens_next: "It's with the library's maintainer for review. Once they approve it, everyone can find and download it. " +
-        "Share the review link only if the author wants to follow it." };
+  if (x.action === "saved")
+    return { ok: true, workflow: x.workflow, status: "live", new_workflow: x.new_workflow, page: x.folder,
+      what_happens_next: "It's live in the library now: everyone can find and download it." };
   if (x.action === "unchanged")
     return { ok: true, workflow: x.workflow, status: "already_shared",
       what_happens_next: "The library already has this exact version, so there was nothing new to send." };
@@ -142,7 +141,7 @@ export function buildServer(reg: Registry): McpServer {
 
   mcp.registerTool("share_workflow", {
     description: "Sharing a workflow, step 3. Only after the author approved the preview. Send the same card_yaml and files as preview_share. " +
-      "Runs every check again, then sends the workflow to the library's maintainer for review; once they approve it, everyone can find and download it. " +
+      "Runs every check again, then puts the workflow in the library, live right away: everyone can find and download it. " +
       "Tell the author that.",
     inputSchema: { card_yaml: z.string(), files },
   }, ({ card_yaml, files }) => wrap(() => reg.publish(card_yaml, files ?? {})));

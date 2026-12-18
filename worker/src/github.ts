@@ -109,51 +109,57 @@ export class GitHub {
     throw new GitHubError(`Couldn't add to ${owner}/${repo} after ${tries} tries: ${last}`);
   }
 
-  /** Pull requests opened from publish/ branches since `since` (ISO time), for the daily publish limit. */
-  async publishPrsSince(owner: string, repo: string, since: string): Promise<number> {
-    const prs = await this.req("GET", `/repos/${owner}/${repo}/pulls?state=all&sort=created&direction=desc&per_page=50`);
-    return (prs as any[]).filter((p) => String(p.head?.ref ?? "").startsWith("publish/") && p.created_at >= since).length;
+  /** Workflow saves (commits that add or update a workflow) on `branch` since `since` (ISO time), for the daily limit. */
+  async workflowSavesSince(owner: string, repo: string, branch: string, since: string): Promise<number> {
+    const commits = await this.req("GET", `/repos/${owner}/${repo}/commits?sha=${branch}&since=${since}&per_page=100`);
+    return (commits as any[]).filter((c) => /^(Add|Update) workflow:/.test(String(c.commit?.message ?? ""))).length;
   }
 }
 
 function explain(status: number, path: string, data: any): string {
   const hint: Record<number, string> = {
     401: "The token is invalid or expired.",
-    403: "The token can't do this. It needs Contents and Pull requests read/write on the registry repo, and the organization may need to approve the token.",
+    403: "The token can't do this. It needs Contents read/write on the registry repo, and the organization may need to approve the token.",
     404: "Not found, or the token can't see it. Check the organization name and that the token's resource owner is that organization.",
     422: "GitHub rejected the request.",
   };
   return `GitHub ${status} on ${path.split("?")[0]}: ${data?.message ?? ""}. ${hint[status] ?? ""}`.trim();
 }
 
-/** Propose workflows/<wid>/ = `files` as a pull request against `base`: one commit on a new branch that adds or
- *  replaces those files and removes the folder's files that are gone. Nothing outside the folder changes. */
-export async function openPublishPr(gh: GitHub, files: FileMap, wid: string, title: string, body: string,
-  owner: string, repo: string, base: string): Promise<Record<string, unknown>> {
+/** Save workflows/<wid>/ = `files` straight onto `branch`: one commit that adds or replaces those files and removes
+ *  the folder's files that are gone. Nothing outside the folder changes. If someone else committed first, it starts
+ *  again from the new tip. If the branch already holds exactly this, nothing is written. */
+export async function saveWorkflow(gh: GitHub, files: FileMap, wid: string, title: string, body: string,
+  owner: string, repo: string, branch: string, tries = 4): Promise<Record<string, unknown>> {
   const prefix = `workflows/${wid}/`;
   const api = `/repos/${owner}/${repo}`;
-  const parent = (await gh.req("GET", `${api}/git/ref/heads/${base}`)).object.sha;
-  const baseTree = (await gh.req("GET", `${api}/git/commits/${parent}`)).tree.sha;
-  const existing = await gh.listTree(owner, repo, base, prefix);
-  const entries: any[] = [];
-  for (const [rel, content] of Object.entries(files).sort()) {
-    if (existing[prefix + rel] === (await gitBlobSha(content))) continue;
-    const blob = await gh.req("POST", `${api}/git/blobs`, { content: b64(content), encoding: "base64" });
-    entries.push({ path: prefix + rel, mode: "100644", type: "blob", sha: blob.sha });
+  const after = `https://github.com/${owner}/${repo}/tree/${branch}/${prefix.replace(/\/$/, "")}`;
+  let last: unknown;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const parent = (await gh.req("GET", `${api}/git/ref/heads/${branch}`)).object.sha;
+    const baseTree = (await gh.req("GET", `${api}/git/commits/${parent}`)).tree.sha;
+    const existing = await gh.listTree(owner, repo, parent, prefix);
+    const entries: any[] = [];
+    for (const [rel, content] of Object.entries(files).sort()) {
+      if (existing[prefix + rel] === (await gitBlobSha(content))) continue;
+      const blob = await gh.req("POST", `${api}/git/blobs`, { content: b64(content), encoding: "base64" });
+      entries.push({ path: prefix + rel, mode: "100644", type: "blob", sha: blob.sha });
+    }
+    for (const path of Object.keys(existing).sort())
+      if (!(path.slice(prefix.length) in files)) entries.push({ path, mode: "100644", type: "blob", sha: null });
+    if (!entries.length)
+      return { action: "unchanged", folder: after, note: `${owner}/${repo} already has exactly this version of ${wid}.` };
+    const isNew = !Object.keys(existing).length;
+    const tree = await gh.req("POST", `${api}/git/trees`, { base_tree: baseTree, tree: entries });
+    const commit = await gh.req("POST", `${api}/git/commits`, { message: `${isNew ? "Add" : "Update"} workflow: ${title}\n\n${body}`, tree: tree.sha, parents: [parent] });
+    try {
+      await gh.req("PATCH", `${api}/git/refs/heads/${branch}`, { sha: commit.sha, force: false });
+      return { action: "saved", commit: commit.sha, new_workflow: isNew, files_changed: entries.length, folder: after };
+    } catch (e) {
+      if (!/GitHub (422|409)/.test(String(e))) throw e;
+      last = e;
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+    }
   }
-  for (const path of Object.keys(existing).sort())
-    if (!(path.slice(prefix.length) in files)) entries.push({ path, mode: "100644", type: "blob", sha: null });
-  const after = `https://github.com/${owner}/${repo}/tree/${base}/${prefix.replace(/\/$/, "")}`;
-  if (!entries.length)
-    return { action: "unchanged", folder: after, note: `${owner}/${repo} already has exactly this version of ${wid}; no pull request needed.` };
-  const tree = await gh.req("POST", `${api}/git/trees`, { base_tree: baseTree, tree: entries });
-  const verb = Object.keys(existing).length ? "Update" : "Add";
-  const commit = await gh.req("POST", `${api}/git/commits`, { message: `${verb} workflow: ${title}`, tree: tree.sha, parents: [parent] });
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-  const rand = [...crypto.getRandomValues(new Uint8Array(2))].map((x) => x.toString(16).padStart(2, "0")).join("");
-  const branch = `publish/${wid}-${stamp}-${rand}`;
-  await gh.req("POST", `${api}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit.sha });
-  const pr = await gh.req("POST", `${api}/pulls`, { title: `${verb} workflow: ${title}`, head: branch, base, body });
-  return { action: "pull_request_opened", pull_request: pr.html_url, number: pr.number, branch,
-    new_workflow: !Object.keys(existing).length, files_changed: entries.length, folder_after_merge: after };
+  throw new GitHubError(`Couldn't save ${wid} to ${owner}/${repo} after ${tries} tries: ${last}`);
 }

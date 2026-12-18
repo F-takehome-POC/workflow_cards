@@ -69,7 +69,7 @@ def validate_card(card: dict) -> list[str]:
 # Every shared workflow is a folder in the organization's workflow_cards repo: workflows/<id>/ holds the card,
 # the generated README, the payload (or a link to the payload's own repo) and the examples. Search, check_case,
 # grading and the leaderboard all read that one place. With a GitHub token set up they read the repo's main
-# branch, so a workflow is live for everyone the moment its pull request is merged; without one they read this
+# branch, so a workflow is live for everyone the moment it is shared; without one they read this
 # checkout's workflows/ folder.
 
 WORKFLOWS_DIR = "workflows/"
@@ -736,14 +736,14 @@ def stage(card_yaml: str, payload_path: str = "", examples: list[dict] | None = 
     ok = not errors and not scrub_hits and all(r["result"] == "pass" for r in eval_results)
     return {"ok": ok, "staged_at": str(dest), "errors": errors, "possible_secrets_or_identifiers": scrub_hits,
             "examples_as_tests": eval_results, "readme_preview": readme,
-            "next": "Show the author the README preview and any problems. Share it only after they say yes: sharing sends it to the library's maintainer for review." if ok else "Fix the problems above, then stage again."}
+            "next": "Show the author the README preview and any problems. Share it only after they say yes: it goes live in the library right away." if ok else "Fix the problems above, then stage again."}
 
 
 def publish(wid: str, backend: str = "github") -> dict:
-    """Propose the staged workflow to the team's registry.
+    """Share the staged workflow to the team's registry.
 
-    backend=github opens a pull request on the organization's workflow_cards repo that adds or updates
-    workflows/<id>/. Merging it is the review step: once it's on main, search and the leaderboard pick it up.
+    backend=github saves workflows/<id>/ straight onto the organization's workflow_cards repo, so it's live at once:
+    search, fit checks and the leaderboard pick it up right away.
     backend=local is the dry run: the folder is written into this checkout's (or a scratch registry's) workflows/."""
     from . import github as G
 
@@ -775,11 +775,10 @@ def publish(wid: str, backend: str = "github") -> dict:
             f"- Payload: {card['payload']['type']}" + (f", in its own repo: {card['payload']['repo']}" if card['payload'].get('repo') and not card['payload'].get('path') else ""),
             f"- Examples as tests: {passed} of {len(recheck)} pass the card's own checks",
             "- Secret and patient-identifier scan: clean",
-            "", "Merging this publishes the workflow: search, fit checks and the leaderboard read it from main.",
-            "", "_Opened by workflow-cards publish._"])
+            "", "_Shared through workflow-cards._"])
         try:
             gh = G.GitHub(cfg.get("token", ""), cfg["api"])
-            result = G.open_publish_pr(dest, wid, card["name"], body, owner, repo, branch, gh)
+            result = G.save_workflow(dest, wid, card["name"], body, owner, repo, branch, gh)
         except G.GitHubError as e:
             return {"ok": False, "error": str(e)}
     else:

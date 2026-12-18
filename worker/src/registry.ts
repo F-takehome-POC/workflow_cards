@@ -6,7 +6,7 @@ import { Validator } from "@cfworker/json-schema";
 import { zipSync } from "fflate";
 import schema from "../../spec/workflow-card.schema.json";
 import * as C from "./checks";
-import { FileMap, GitHub, GitHubError, openPublishPr } from "./github";
+import { FileMap, GitHub, GitHubError, saveWorkflow } from "./github";
 
 type Json = any;
 type Card = Record<string, Json>;
@@ -453,7 +453,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
       result: {
         ok, workflow: card.id, errors, possible_secrets_or_identifiers: hits, examples_as_tests: evals, readme_preview: readme,
         files: Object.keys(folder).sort(),
-        next: ok ? "Show the author the README preview and any problems. Call share_workflow with the same card and files only after they say yes: it sends the workflow to the library's maintainer for review."
+        next: ok ? "Show the author the README preview and any problems. Call share_workflow with the same card and files only after they say yes: it goes live in the library right away."
           : "Fix the problems above, then stage again.",
       },
     };
@@ -463,7 +463,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     const staged = this.stage(cardYaml, files);
     if (!staged.ok) return { ok: false, error: "Not published: the card is invalid, an example fails its checks, or something looks like a secret or patient identifier.", ...staged.result };
     const since = new Date(this.now().getTime() - 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
-    const recent = await this.s.gh.publishPrsSince(this.s.owner, this.s.repo, since);
+    const recent = await this.s.gh.workflowSavesSince(this.s.owner, this.s.repo, this.s.branch, since);
     if (recent >= this.s.dailyPublishLimit)
       return { ok: false, error: `The demo takes ${this.s.dailyPublishLimit} shared workflows a day, and that many came in during the last 24 hours. Try again later.` };
     const card = staged.card!;
@@ -474,12 +474,11 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
       `- Payload: ${card.payload.type}` + (card.payload.repo && !card.payload.path ? `, in its own repo: ${card.payload.repo}` : ""),
       `- Examples as tests: ${evals.filter((r) => r.result === "pass").length} of ${evals.length} pass the card's own checks`,
       "- Secret and patient-identifier scan: clean", "",
-      "Merging this publishes the workflow: search, fit checks and the leaderboard read it from main.", "",
-      "_Opened by the hosted workflow-cards server._",
+      "_Shared through the hosted workflow-cards server._",
     ].join("\n");
-    const result = await openPublishPr(this.s.gh, staged.folder!, card.id, card.name, body, this.s.owner, this.s.repo, this.s.branch);
+    const result = await saveWorkflow(this.s.gh, staged.folder!, card.id, card.name, body, this.s.owner, this.s.repo, this.s.branch);
     return { ok: true, workflow: card.id, ...result,
-      next: "Tell the author it's been sent to the library's maintainer for review, and that everyone can find and download it once it's approved." };
+      next: "Tell the author it's live in the library now: everyone can find and download it." };
   }
 }
 

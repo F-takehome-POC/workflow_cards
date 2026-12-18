@@ -1,7 +1,7 @@
 """Command line for authors and for the demo.
 
   workflow-cards doctor                                         check the token and the registry repo
-  workflow-cards publish path/to/my-workflow                    open a pull request that adds it to the registry
+  workflow-cards publish path/to/my-workflow                    share it: saved into the registry, live at once
   workflow-cards publish path/to/my-workflow --dry-run          build the registry folder locally, touch nothing
   workflow-cards install <workflow-id>                          put a workflow where Claude can use it, no git
   workflow-cards leaderboard [--write]                          print both rankings (--write regenerates the pages)
@@ -64,13 +64,12 @@ def cmd_publish(args) -> int:
         return 1
     if args.dry_run:
         n = sum(1 for p in Path(result["folder"]).rglob("*") if p.is_file())
-        print(f"Dry run: the pull request would add these {n} files as workflows/{result['workflow']}/ -> {result['folder']}")
+        print(f"Dry run: sharing would save these {n} files as workflows/{result['workflow']}/ -> {result['folder']}")
     elif result["action"] == "unchanged":
         print(result["note"])
     else:
         kind = "new workflow" if result["new_workflow"] else "update"
-        print(f"Opened pull request #{result['number']} ({kind}, {result['files_changed']} files): {result['pull_request']}")
-        print("Merging it publishes the workflow for everyone.")
+        print(f"Shared ({kind}, {result['files_changed']} files). It's live in the library: {result['folder']}")
     return 0
 
 
@@ -102,7 +101,7 @@ def cmd_doctor(args) -> int:
     print(f"Registry: {owner}/{repo} ({'private' if info.get('private') else 'public'}), branch {branch}")
     print(f"Workflows on {branch}: {', '.join(workflows) or 'none yet'}")
     print(f"Team usage log: {len(usage)} events so far")
-    print("Reading works. Publishing also needs Pull requests: Read and write, and reports need Contents: Read and write;")
+    print("Reading works. Publishing and reports also need Contents: Read and write;")
     print("GitHub only shows those when they're used, so the first publish is the real test.")
     return 0
 
@@ -143,7 +142,7 @@ def cmd_leaderboard(args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="workflow-cards")
     sub = p.add_subparsers(dest="cmd", required=True)
-    pub = sub.add_parser("publish", help="open a pull request that adds or updates a workflow in the registry")
+    pub = sub.add_parser("publish", help="share a workflow: add or update it in the registry, live at once")
     pub.add_argument("folder")
     pub.add_argument("--dry-run", action="store_true", help="build the registry folder locally and touch nothing on GitHub")
     pub.set_defaults(func=cmd_publish)

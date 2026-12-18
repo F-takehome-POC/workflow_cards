@@ -144,16 +144,28 @@ describe("author side", () => {
     expect(s.result.readme_preview).toContain("## Use it when");
   });
 
-  it("publish opens a pull request on a publish/ branch and leaves main alone", async () => {
+  it("a share saves straight onto main and is live at once, with no branch or pull request", async () => {
     const { card, files } = workflowAsFiles("prior-auth-letter");
     const changed = tweak(card, "Now hosted.");
     const mainBefore = fake.refs.get("main");
     const r = await reg().publish(changed, files);
     expect(r.ok).toBe(true);
-    expect(r.action).toBe("pull_request_opened");
-    expect(r.branch).toMatch(/^publish\/prior-auth-letter-/);
-    expect(fake.refs.get("main")).toBe(mainBefore);
-    expect(fake.files(r.branch)["workflows/prior-auth-letter/workflow-card.yaml"]).toContain("Now hosted.");
+    expect(r.action).toBe("saved");
+    expect(r.new_workflow).toBe(false);
+    expect(fake.refs.get("main")).not.toBe(mainBefore);
+    expect(fake.files("main")["workflows/prior-auth-letter/workflow-card.yaml"]).toContain("Now hosted.");
+    expect([...fake.refs.keys()]).toEqual(["main"]);
+    expect(fake.pulls.length).toBe(0);
+    const found = await reg().search("prior auth letter now hosted");
+    expect(JSON.stringify(found)).toContain("prior-auth-letter");
+  });
+
+  it("a new workflow is live at once too", async () => {
+    const { card, files } = workflowAsFiles("claim-denial-decoder");
+    const r = await reg().publish(card.replace(/^id: claim-denial-decoder$/m, "id: claim-denial-decoder-copy"), files);
+    expect(r.ok).toBe(true);
+    expect(r.new_workflow).toBe(true);
+    expect(Object.keys(fake.files("main"))).toContain("workflows/claim-denial-decoder-copy/workflow-card.yaml");
   });
 
   it("publish refuses a payload with a secret in it", async () => {
@@ -161,7 +173,7 @@ describe("author side", () => {
     files["payload/notes.md"] = "token ghp_" + "a".repeat(36);
     const r = await reg().publish(card, files);
     expect(r.ok).toBe(false);
-    expect(fake.pulls.length).toBe(0);
+    expect(Object.keys(fake.files("main")).some((p) => p.endsWith("payload/notes.md"))).toBe(false);
   });
 
   it("publish stops at the daily limit", async () => {
@@ -220,11 +232,12 @@ describe("the Worker over HTTP", () => {
     expect(got.next).not.toMatch(words);
   });
 
-  it("a share comes back as sent for review", async () => {
+  it("a share comes back as live in the library", async () => {
     const { forPeople } = await import("../src/server");
-    const r = forPeople({ ok: true, workflow: "x", action: "pull_request_opened", pull_request: "https://example.test/pull/3", branch: "publish/x", new_workflow: true });
-    expect(r).toEqual(expect.objectContaining({ status: "sent_for_review", review_link: "https://example.test/pull/3" }));
-    expect(r).not.toHaveProperty("branch");
+    const r = forPeople({ ok: true, workflow: "x", action: "saved", commit: "abc", folder: "https://example.test/x", new_workflow: true, files_changed: 3 });
+    expect(r).toEqual(expect.objectContaining({ status: "live", page: "https://example.test/x" }));
+    expect(r).not.toHaveProperty("commit");
+    expect(JSON.stringify(r)).not.toMatch(/review|pull request/i);
   });
 
   it("a tool error comes back as an error result, not a crash", async () => {
