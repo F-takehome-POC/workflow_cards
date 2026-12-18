@@ -22,7 +22,7 @@ workflows/prior-auth-letter/
 
 A payload that's a full app with its own tests and deploys can keep its own repo: its card says `payload.repo: https://github.com/...` instead of `payload.path`, and the registry folder holds just the card, README and examples.
 
-**Publishing is a pull request.** `publish` opens a PR that adds or updates `workflows/<id>/`, with the check results in its description. An owner merging it is the review step, and the merge history is the audit trail. Search, fit checks and the leaderboard read what's on `main`.
+**Publishing is a pull request.** `publish` opens a PR that adds or updates `workflows/<id>/`, with the check results in its description. The library's maintainers review it: [`.github/CODEOWNERS`](.github/CODEOWNERS) asks a maintainer team, not the person who shared the workflow, and the merge history is the audit trail. A change to an existing workflow goes the same way, whoever proposes it. Search, fit checks and the leaderboard read what's on `main`.
 
 The payload can be anything. The card is the same shape for all of them, so one tool can find, check and grade any workflow without knowing how it's built. The card format is in [`spec/workflow-card.schema.json`](spec/workflow-card.schema.json), with a fill-in template in [`spec/card-template.yaml`](spec/card-template.yaml).
 
@@ -62,7 +62,7 @@ People talk to it in sharing words: look up, download, share, rate. GitHub is wh
 |---|---|
 | `start_sharing` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples) and detects the payload type. |
 | `preview_share` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
-| `share_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until an owner merges it. `backend="local"` is a dry run that writes the folder on disk only. |
+| `share_workflow` | After the author approves the README preview: opens a pull request on the registry repo that adds or updates `workflows/<id>/`, through the GitHub API. Nothing goes live until a library maintainer merges it. `backend="local"` is a dry run that writes the folder on disk only. |
 
 ## Hosted: one link, nothing to install
 
@@ -70,7 +70,7 @@ The same ten tools also run as a remote MCP server on Cloudflare Workers ([`work
 
 - **Why TypeScript, not the Python server:** Cloudflare's runtime for Python can't make the Python server's GitHub calls, and the official MCP SDK for TypeScript runs there as is. The port keeps the logic line for line: the tests check that it gives the Python server's answers on both demo cases.
 - **Install, hosted:** the server can't write to the operator's disk, so `install_workflow` returns every file for Claude to save (Claude Code puts a skill in `~/.claude/skills/<id>/`) plus a `download_zip` link to upload as a skill in Claude's settings.
-- **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until an owner merges it.
+- **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check and opens a pull request; nothing goes live until a library maintainer merges it.
 - **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and publish pull requests at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
 - **Pages:** `/` explains how to connect, `/leaderboard` shows the live board.
 
@@ -105,7 +105,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 28 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
+python -m pytest -q                     # 29 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 
@@ -207,9 +207,9 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 
 ## Rolling it out (notes for the onsite)
 
-- **Start with one team and one workflow** with a known owner. Make the card a condition of sharing, not paperwork after the fact.
-- **Measure what matters:** pulls against worked rate (a workflow everyone installs and nobody rates well needs its owner), where Claude's read and the operator's verdict disagree, how often `check_case` blocks or flags (a card that never flags anything isn't checking much), and the rate of machine-check failures on real outputs.
-- **Close the loop:** a "didn't work" report goes to the owner with the case. Fixes come back as a new example, so the bug can't return.
+- **Start with one team and one workflow**, with a small maintainer team for the library. Make the card a condition of sharing, not paperwork after the fact.
+- **Measure what matters:** pulls against worked rate (a workflow everyone installs and nobody rates well needs a maintainer's attention), where Claude's read and the operator's verdict disagree, how often `check_case` blocks or flags (a card that never flags anything isn't checking much), and the rate of machine-check failures on real outputs.
+- **Close the loop:** a "didn't work" report goes to the library's maintainers with the case, not back to whoever shared it. Sharing a workflow shouldn't mean maintaining it forever. Fixes come back as a new example, so the bug can't return.
 - **Promote by evidence:** `draft` → `pilot` → `trusted` on report counts and worked rate, not on who wrote it.
 
 ## License

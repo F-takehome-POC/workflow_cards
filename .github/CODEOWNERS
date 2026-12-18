@@ -1,0 +1,5 @@
+# The library's maintainers review every shared workflow and every change to one.
+# Whoever shared a workflow isn't asked to review or maintain it.
+# Create this team in the organization (and optionally require code-owner review on main) to turn it on.
+/workflows/ @F-takehome-POC/workflow-library-maintainers
+/spec/ @F-takehome-POC/workflow-library-maintainers

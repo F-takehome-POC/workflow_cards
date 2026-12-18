@@ -92,3 +92,11 @@ def test_what_people_see_talks_about_sharing_not_github():
     assert server.for_people({"repo": "u", "registry_folder": "u", "card": {"payload": {"repo": "keep"}}}) == \
         {"page": "u", "card": {"payload": {"repo": "keep"}}}
     assert not words.search(server.INSTRUCTIONS.split("How to talk about it")[0])
+
+
+def test_changes_go_to_library_maintainers_not_the_author():
+    from workflow_cards import server
+    assert "anyone can share a change to an existing one" in server.INSTRUCTIONS
+    assert "maintainers' job, not theirs" in server.INSTRUCTIONS
+    owners = (ROOT / ".github" / "CODEOWNERS").read_text()
+    assert "/workflows/ @F-takehome-POC/workflow-library-maintainers" in owners

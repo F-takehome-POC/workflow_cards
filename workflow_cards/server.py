@@ -38,7 +38,12 @@ the person grade_output's feedback question. If they answer, call rate_workflow 
 reported_by="operator". Never put patient details in a note.
 
 Sharing a workflow: start_sharing -> interview the author -> preview_share -> author reads the preview ->
-share_workflow, which sends it to the library's maintainer for review."""
+share_workflow, which sends it to the library's maintainer for review.
+
+Improving a workflow: anyone can share a change to an existing one, not only whoever shared it first. Get it with
+get_workflow, make the change with the person, then preview_share and share_workflow with the same id. The change
+goes to the library's maintainers for review, just like a new workflow. Whoever shared a workflow gets the credit;
+reviewing and keeping it up to date is the maintainers' job, not theirs."""
 
 mcp = _Server("workflow-cards", instructions=INSTRUCTIONS)
 

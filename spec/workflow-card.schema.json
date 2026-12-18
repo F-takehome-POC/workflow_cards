@@ -48,7 +48,8 @@
         "contact": {
           "type": "string"
         }
-      }
+      },
+      "description": "Who shared it and their team, for credit and questions. Reviewing changes and keeping the workflow up to date is the library maintainers' job, not the person who shared it."
     },
     "status": {
       "enum": [

@@ -470,7 +470,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     const evals = staged.result.examples_as_tests as Json[];
     const body = [
       `**${card.name}**`, "", `> ${card.summary}`, "",
-      `- Owner: ${card.owner?.name}` + (card.owner?.team ? ` (${card.owner.team})` : ""),
+      `- Shared by: ${card.owner?.name}` + (card.owner?.team ? ` (${card.owner.team})` : ""),
       `- Payload: ${card.payload.type}` + (card.payload.repo && !card.payload.path ? `, in its own repo: ${card.payload.repo}` : ""),
       `- Examples as tests: ${evals.filter((r) => r.result === "pass").length} of ${evals.length} pass the card's own checks`,
       "- Secret and patient-identifier scan: clean", "",
@@ -586,7 +586,7 @@ export const RANKING = "Two rankings side by side. Most pulled counts installs p
 
 function feedbackAsk(name: string) {
   return {
-    ask_operator: `How did ${name} work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)`,
+    ask_operator: `How did ${name} work out for this case: worked, partly, or didn't? Anything the next person should know? (Optional, and leave out patient details.)`,
     then: "If they answer, call rate_workflow with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
   };
 }
@@ -600,7 +600,7 @@ function payloadWhere(card: Card): string {
 
 export function renderReadme(card: Card): string {
   const L: string[] = [`# ${card.name}`, "", `> ${card.summary}`, ""];
-  L.push(`**Owner:** ${card.owner?.name ?? "None"}` + (card.owner?.team ? ` · **Team:** ${card.owner.team}` : "") +
+  L.push(`**Shared by:** ${card.owner?.name ?? "None"}` + (card.owner?.team ? ` · **Team:** ${card.owner.team}` : "") +
     ` · **Status:** ${card.status ?? "draft"} · **Payload:** ${card.payload.type} ` + payloadWhere(card), "");
   L.push("This README is generated from [`workflow-card.yaml`](workflow-card.yaml), the front page that sits beside the payload. " +
     "This folder is one entry in the team's workflow registry. If you use the [workflow-cards MCP](../../README.md), " +

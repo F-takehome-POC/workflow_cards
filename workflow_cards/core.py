@@ -297,7 +297,7 @@ def grade_output(wid: str, inputs: dict, output: str) -> dict:
 
 
 FEEDBACK_ASK = {
-    "ask_operator": "How did {name} work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)",
+    "ask_operator": "How did {name} work out for this case: worked, partly, or didn't? Anything the next person should know? (Optional, and leave out patient details.)",
     "then": "If they answer, call rate_workflow with their verdict and note and reported_by=\"operator\". If they'd rather not, leave it: your own read is already logged.",
 }
 
@@ -664,7 +664,7 @@ def _payload_where(card: dict) -> str:
 
 def render_readme(card: dict) -> str:
     L = [f"# {card['name']}", "", f"> {card['summary']}", ""]
-    L += [f"**Owner:** {card['owner'].get('name')}" + (f" · **Team:** {card['owner']['team']}" if card['owner'].get('team') else "") + f" · **Status:** {card.get('status', 'draft')} · **Payload:** {card['payload']['type']} " + _payload_where(card), ""]
+    L += [f"**Shared by:** {card['owner'].get('name')}" + (f" · **Team:** {card['owner']['team']}" if card['owner'].get('team') else "") + f" · **Status:** {card.get('status', 'draft')} · **Payload:** {card['payload']['type']} " + _payload_where(card), ""]
     L += ["This README is generated from [`workflow-card.yaml`](workflow-card.yaml), the front page that sits beside the payload. "
           "This folder is one entry in the team's workflow registry. If you use the [workflow-cards MCP](../../README.md), "
           "your Claude reads the card for you: it checks a case fits, checks your inputs, and grades the output.", ""]
@@ -771,7 +771,7 @@ def publish(wid: str, backend: str = "github") -> dict:
         passed = sum(r["result"] == "pass" for r in recheck)
         body = "\n".join([
             f"**{card['name']}**", "", f"> {card['summary']}", "",
-            f"- Owner: {card['owner'].get('name')}" + (f" ({card['owner']['team']})" if card['owner'].get('team') else ""),
+            f"- Shared by: {card['owner'].get('name')}" + (f" ({card['owner']['team']})" if card['owner'].get('team') else ""),
             f"- Payload: {card['payload']['type']}" + (f", in its own repo: {card['payload']['repo']}" if card['payload'].get('repo') and not card['payload'].get('path') else ""),
             f"- Examples as tests: {passed} of {len(recheck)} pass the card's own checks",
             "- Secret and patient-identifier scan: clean",

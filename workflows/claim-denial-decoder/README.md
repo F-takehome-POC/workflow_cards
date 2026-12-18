@@ -2,7 +2,7 @@
 
 > Reads a payer's denial, says in plain words what reason it gives and whether that kind of denial is usually worth appealing, lists the evidence that answers it, and drafts a point-by-point appeal with the deadlines.
 
-**Owner:** Gabe (packaging); Mohit Aggarwal (original skill) · **Team:** Access Operations (fictional) · **Status:** draft · **Payload:** claude-skill in [`payload/`](payload/)
+**Shared by:** Gabe (packaging); Mohit Aggarwal (original skill) · **Team:** Access Operations (fictional) · **Status:** draft · **Payload:** claude-skill in [`payload/`](payload/)
 
 This README is generated from [`workflow-card.yaml`](workflow-card.yaml), the front page that sits beside the payload. This folder is one entry in the team's workflow registry. If you use the [workflow-cards MCP](../../README.md), your Claude reads the card for you: it checks a case fits, checks your inputs, and grades the output.
 

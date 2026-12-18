@@ -369,7 +369,7 @@ Checks the card leaves to judgment, answered by Claude with a quote from the let
 
 Claude's own read, sent right after grading: `rate_workflow("prior-auth-letter", "partly", reported_by="claude")`, because every check passed, but check_case left 4 item(s) for the clinic to confirm.
 
-Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)*
+Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the next person should know? (Optional, and leave out patient details.)*
 
 Operator's answer: `rate_workflow("prior-auth-letter", "partly", reported_by="operator")`. Demo run 2 (simulated operator report): letter is ready except the ICD-10 code and methotrexate start date, which need the clinic.
 

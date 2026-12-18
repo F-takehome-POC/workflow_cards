@@ -256,7 +256,7 @@ Checks the card leaves to judgment, answered by Claude with a quote from the let
 
 Claude's own read, sent right after grading: `rate_workflow("prior-auth-letter", "worked", reported_by="claude")`, because every check passed and the case had no open items.
 
-Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the author should know? (Optional, and leave out patient details.)*
+Then Claude asked the operator: *How did Prior authorization letter for a specialty drug work out for this case: worked, partly, or didn't? Anything the next person should know? (Optional, and leave out patient details.)*
 
 Operator's answer: `rate_workflow("prior-auth-letter", "worked", reported_by="operator")`. Demo run 1 (simulated operator report): letter went to the prescriber with two small confirms.
 
