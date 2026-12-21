@@ -30,7 +30,14 @@
       ],
       "inputs_not_on_card": [],
       "how_to_run": "1. In Claude, load the skill in payload/SKILL.md (Claude Code: copy the folder to ~/.claude/skills/;\n   claude.ai: upload it under Settings > Capabilities > Skills).\n2. Paste the case inputs as JSON or plain text, plus every finding from check_case, and ask:\n   \"Write the prior authorization letter. Mark every finding as a fact to confirm.\"\n3. Grade the draft with grade_output before anyone else reads it.\n",
-      "carry_into_the_run": []
+      "carry_into_the_run": [],
+      "still_needs_a_person": [
+        "The prescriber confirms the diagnosis, severity and dose, and signs. The letter is a draft until then.",
+        "When the chart and the pharmacy history disagree, a person finds out which is right (call the clinic, check fill records). The workflow only flags it.",
+        "Whether this case actually meets this payer's policy, and whether to send now or wait for missing records.",
+        "Whether to ask for an expedited review.",
+        "Anything the patient or a teammate reported that isn't in the chart stays out of the letter until it's documented."
+      ]
     },
     "grade_letter.md": {
       "machine_verdict": "pass",
@@ -116,7 +123,7 @@
           "kind": "unconfirmed",
           "check": "unconfirmed_items",
           "severity": "warn",
-          "message": "sulfasalazine is only reported by teammate relaying a patient phone call (Slack 2026-12-16), not documented in the chart.",
+          "message": "Row 4 of step_therapy (sulfasalazine, from teammate relaying a patient phone call (Slack 2026-12-16)) isn't confirmed by the chart.",
           "path": "step_therapy",
           "stage": "inputs"
         }
@@ -149,7 +156,14 @@
         "Missing: ICD-10 code. From the clinic's coding on the note or claim. Never pick a code from the description yourself; the specificity (e.g. seropositive vs unspecified RA) changes coverage.",
         "Sources disagree on the dates for methotrexate: clinic note 2026-11-18: 2026-02-10 to 2026-06-01; pharmacy fill history: 2026-04-08 to 2026-06-03.",
         "Shorter than the 12 weeks many specialty-drug policies expect, unless stopped for intolerance (check this payer's policy): methotrexate ran 56 days (2026-04-08 to 2026-06-03); expected at least 84.",
-        "sulfasalazine is only reported by teammate relaying a patient phone call (Slack 2026-12-16), not documented in the chart."
+        "Row 4 of step_therapy (sulfasalazine, from teammate relaying a patient phone call (Slack 2026-12-16)) isn't confirmed by the chart."
+      ],
+      "still_needs_a_person": [
+        "The prescriber confirms the diagnosis, severity and dose, and signs. The letter is a draft until then.",
+        "When the chart and the pharmacy history disagree, a person finds out which is right (call the clinic, check fill records). The workflow only flags it.",
+        "Whether this case actually meets this payer's policy, and whether to send now or wait for missing records.",
+        "Whether to ask for an expedited review.",
+        "Anything the patient or a teammate reported that isn't in the chart stays out of the letter until it's documented."
       ]
     },
     "grade_letter.md": {

@@ -137,7 +137,8 @@ def get_workflow(workflow_id: str) -> str:
 
 @mcp.tool()
 def install_workflow(workflow_id: str, return_files: bool = False) -> str:
-    """Download a shared workflow and set it up for this Claude, with nothing to do by hand. A Claude skill goes
+    """Download a shared workflow and set it up for this Claude, with nothing to do by hand. Optional for Claude skills:
+    this connector already serves them as skills, always the latest version. A Claude skill goes
     into ~/.claude/skills/<id>/ (Claude Code loads it in a new session), with a zip to upload in Claude Desktop
     or claude.ai; anything else goes into ~/.workflow-cards/installed/<id>/. Running it again gets the latest
     version. return_files=True saves nothing and returns the files for you to save. Tell the person where it went."""
@@ -146,15 +147,16 @@ def install_workflow(workflow_id: str, return_files: bool = False) -> str:
 
 @mcp.tool()
 def check_case(workflow_id: str, inputs: dict, case_notes: str = "") -> str:
-    """BEFORE running a workflow. Pass the inputs you collected (keys = the card's input ids) and the raw case
-    notes. Returns a verdict (ready / ready_with_gaps / blocked), every missing, invalid or conflicting input,
-    and the fit questions to put to the person. Carry the findings into the run as items to confirm."""
+    """BEFORE running a workflow. Pass the inputs you collected (keyed by the card's input ids, as nested objects
+    or flat dotted keys like "patient.name") and the raw case notes. Returns a verdict (ready / ready_with_gaps /
+    blocked), every missing, invalid or conflicting input, the fit questions to put to the person, and the list of
+    what still needs a person. Carry the findings into the run as items to confirm."""
     return _guard(core.check_case, workflow_id, inputs, case_notes)
 
 
 @mcp.tool()
 def grade_output(workflow_id: str, inputs: dict, output: str) -> str:
-    """AFTER running a workflow. Runs the card's machine checks on the output (e.g. no codes that weren't in
+    """AFTER running a workflow. Pass the same inputs as check_case. Runs the card's machine checks on the output (e.g. no codes that weren't in
     the inputs), returns the checklist items you must judge with a quoted line as evidence, and the list of
     decisions that still need a person."""
     return _guard(core.grade_output, workflow_id, inputs, output)

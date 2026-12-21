@@ -57,8 +57,9 @@ function homePage(env: Env, url: URL, problem: string | null): string {
 <p>A remote MCP server that lets a teammate find, check, run and rate an AI workflow someone else wrote.
 Every workflow lives in <a href="https://github.com/${env.OWNER}/${env.REPO}">${env.OWNER}/${env.REPO}</a>.</p>
 ${problem ? `<p><b>${problem}</b></p>` : ""}
-<p><b>Connect:</b> in Claude, add a custom connector with the URL <code>${url.origin}/mcp/&lt;access key&gt;</code>.
-The access key comes from whoever runs this demo.</p>
+<p><b>Connect:</b> in Claude, open Settings, then Plugins (Connectors in older Claude apps), and add a custom connector with the URL
+<code>${url.origin}/mcp/&lt;access key&gt;</code>. The access key comes from whoever runs this demo. If you copied the address from an
+email, check it starts with <code>${url.origin}</code>: some mail apps wrap links in a redirect.</p>
 <p><a href="/leaderboard">Leaderboard</a></p>
 <p>Demo only, with synthetic data. Don't send real patient information.</p></html>`;
 }

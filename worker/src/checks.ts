@@ -81,6 +81,28 @@ export function finding(kind: string, check: string, message: string, severity =
 
 const full = (pattern: string) => new RegExp(`^(?:${pattern})$`);
 
+/** Inputs as nested objects, also when they come as flat dotted keys like {"patient.name": "..."}, the way the card
+ *  names its inputs. A nested value wins over a dotted key for the same input. Keys with [] stay as they are. */
+export function expandDotted(inputs: Json): Json {
+  if (!isObj(inputs)) return inputs;
+  const plain = (k: string) => !k.includes(".") || k.includes("[]");
+  const out: Record<string, Json> = structuredClone(Object.fromEntries(Object.entries(inputs).filter(([k]) => plain(k))));
+  for (const [key, value] of Object.entries(inputs)) {
+    if (plain(key)) continue;
+    const parts = key.split(".");
+    const leaf = parts.pop()!;
+    let node: Json = out;
+    for (const part of parts) {
+      if (node[part] === null || node[part] === undefined) node[part] = {};
+      node = node[part];
+      if (!isObj(node)) break;
+    }
+    if (isObj(node)) { if (!(leaf in node)) node[leaf] = structuredClone(value); }
+    else out[key] = value; // something that isn't an object is already there: keep the key as it came
+  }
+  return out;
+}
+
 function items(inputs: Json, path: string): Record<string, Json>[] {
   const out: Json[] = [];
   for (const v of getValues(inputs, path)) Array.isArray(v) ? out.push(...v) : out.push(v);
@@ -176,10 +198,14 @@ export function runInputCheck(check: Json, inputs: Json, inputId?: string): Find
       return out;
     }
 
-    case "unconfirmed_items":
+    case "unconfirmed_items": {
+      // Name the row and its source: the same drug can have a confirmed row from the chart and an unconfirmed one.
+      const where = String(check.list).replace(/\[\]/g, "");
       return items(inputs, check.list)
-        .filter((i) => ["false", "no", "0"].includes(pyStr(i[check.flag ?? "confirmed"] ?? "true").toLowerCase()))
-        .map((i) => finding("unconfirmed", t, `${name(i, check)} is only reported by ${i.source ?? "an unverified source"}, not documented in the chart.`, sev, { path: check.list }));
+        .map((i, n) => [n + 1, i] as const)
+        .filter(([, i]) => ["false", "no", "0"].includes(pyStr(i[check.flag ?? "confirmed"] ?? "true").toLowerCase()))
+        .map(([n, i]) => finding("unconfirmed", t, `Row ${n} of ${where} (${name(i, check)}, from ${i.source ?? "an unverified source"}) isn't confirmed by the chart.`, sev, { path: check.list }));
+    }
   }
   return [finding("error", t, `Unknown check type \`${t}\` on the card.`, "warn")];
 }

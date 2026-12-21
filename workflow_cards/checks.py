@@ -164,10 +164,38 @@ def run_input_check(check: dict, inputs: dict, input_id: str | None = None) -> l
         return out
 
     if t == "unconfirmed_items":
-        items = [i for i in _items(inputs, check["list"]) if str(i.get(check.get("flag", "confirmed"), "true")).lower() in {"false", "no", "0"}]
-        return [finding("unconfirmed", t, f"{_name(i, check)} is only reported by {i.get('source', 'an unverified source')}, not documented in the chart.", sev, path=check["list"]) for i in items]
+        # Name the row and its source: the same drug can have a confirmed row from the chart and an unconfirmed one.
+        where = check["list"].replace("[]", "")
+        rows = [(n, i) for n, i in enumerate(_items(inputs, check["list"]), 1)
+                if str(i.get(check.get("flag", "confirmed"), "true")).lower() in {"false", "no", "0"}]
+        return [finding("unconfirmed", t, f"Row {n} of {where} ({_name(i, check)}, from {i.get('source', 'an unverified source')}) isn't confirmed by the chart.", sev, path=check["list"]) for n, i in rows]
 
     return [finding("error", t, f"Unknown check type `{t}` on the card.", "warn")]
+
+
+def expand_dotted(inputs: Any) -> Any:
+    """Inputs as nested objects, also when they come as flat dotted keys like {"patient.name": "..."}, the way the
+    card names its inputs. A nested value wins over a dotted key for the same input. Keys with [] stay as they are."""
+    import copy
+    if not isinstance(inputs, dict):
+        return inputs
+    out = copy.deepcopy({k: v for k, v in inputs.items() if "." not in k or "[]" in k})
+    for key, value in inputs.items():
+        if "." not in key or "[]" in key:
+            continue
+        *parents, leaf = key.split(".")
+        node = out
+        for part in parents:
+            if node.get(part) is None:
+                node[part] = {}
+            node = node[part]
+            if not isinstance(node, dict):
+                break
+        if isinstance(node, dict):
+            node.setdefault(leaf, copy.deepcopy(value))
+        else:
+            out[key] = value  # something that isn't an object is already there: keep the key as it came
+    return out
 
 
 def _items(inputs: Any, path: str) -> list[Any]:

@@ -218,6 +218,7 @@ def search(query: str, limit: int = 5) -> list[dict]:
 def check_case(wid: str, inputs: dict, case_notes: str = "") -> dict:
     """Before running: does this case fit, and are the inputs complete and consistent?"""
     card = get_card(wid)
+    inputs = C.expand_dotted(inputs if isinstance(inputs, dict) else {})
     findings: list[dict] = []
 
     # 1. deterministic fit rules
@@ -269,12 +270,14 @@ def check_case(wid: str, inputs: dict, case_notes: str = "") -> dict:
         "inputs_not_on_card": extra,
         "how_to_run": card["payload"]["how_to_run"],
         "carry_into_the_run": [f["message"] for f in findings if f["kind"] in {"conflict", "missing", "unconfirmed", "warning"}],
+        "still_needs_a_person": card["human_judgment"],
     }
 
 
 def grade_output(wid: str, inputs: dict, output: str) -> dict:
     """After running: grade the output against the card's checklist."""
     card = get_card(wid)
+    inputs = C.expand_dotted(inputs if isinstance(inputs, dict) else {})
     auto, judge = [], []
     for item in card["output"]["checklist"]:
         if item.get("auto"):
@@ -919,9 +922,11 @@ def skill_version(resources: list[tuple[str, str]]) -> str:
     return hashlib.sha256("\n".join(f"{u} {d}" for u, d in sorted(resources)).encode()).hexdigest()[:12]
 
 
-FROZEN_COPY = ("The workflow-cards connector already serves this workflow as a skill, always the latest version. "
-               "A copy saved on this computer is frozen: it won't change when the library does. Run install_workflow "
-               "again to update it, or skip installing and use the connector's skill.")
+FROZEN_COPY = ("Installing is optional: the workflow-cards connector already serves this workflow as a skill, always "
+               "the latest version. A copy saved on this computer is frozen: it won't change when the library does. "
+               "Run install_workflow again to update it.")
+SKILL_UPLOAD = ("upload the zip as a skill in Claude's settings (under Plugins in current Claude apps, Capabilities > "
+                "Skills in older ones)")
 
 
 def install(wid: str, return_files: bool = False) -> dict:
@@ -942,7 +947,7 @@ def install(wid: str, return_files: bool = False) -> dict:
     files, source = workflow_files(wid)
     kind, laid = _layout(card, files)
     base = {"workflow": wid, "name": card["name"], "kind": kind, "source": source, "how_to_run": p["how_to_run"],
-            **({"frozen_copy": FROZEN_COPY} if kind == "claude-skill" else {}),
+            **({"installing_is_optional": FROZEN_COPY} if kind == "claude-skill" else {}),
             "next": "Before each use: get_workflow and check_case. After: grade_output, then rate_workflow, "
                     "and offer the operator the feedback question it gives you."}
     if return_files:
@@ -978,6 +983,6 @@ def install(wid: str, return_files: bool = False) -> dict:
         zpath.write_bytes(buf.getvalue())
         result["upload_zip"] = str(zpath)
         result["where_it_works"] = ("Claude Code: ready now (start a new session to load it). Claude Desktop or "
-                                    "claude.ai: upload the zip under Settings > Capabilities > Skills.")
+                                    f"claude.ai: {SKILL_UPLOAD}.")
     log_use(wid, "installed", to=kind)
     return result

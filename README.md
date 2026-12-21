@@ -51,7 +51,7 @@ People talk to it in sharing words: look up, download, share, rate. GitHub is wh
 | `search_workflows` | Finds workflows for a task in plain words (BM25 over the cards), with each one's track record. |
 | `get_workflow` | Returns the full card. |
 | `install_workflow` | Pulls the workflow straight from the registry and sets it up, no clone or git: a Claude skill goes into `~/.claude/skills/<id>/` (plus a zip to upload in Claude Desktop or claude.ai), anything else into `~/.workflow-cards/installed/<id>/`. Running it again updates the install; it won't overwrite a folder it didn't make. `return_files=true` returns the files instead of writing them, for a hosted server. |
-| `check_case` | Before running: fit signals, missing / invalid / conflicting inputs, and the fit questions to put to the operator. Verdict: `ready`, `ready_with_gaps` or `blocked`. |
+| `check_case` | Before running: fit signals, missing / invalid / conflicting inputs (sent as nested objects or flat dotted keys like `patient.name`), the fit questions to put to the operator, and what still needs a person. Verdict: `ready`, `ready_with_gaps` or `blocked`. |
 | `grade_output` | After running: machine checks on the output, the items Claude must judge with a quote, and the human-judgment list. |
 | `rate_workflow` | Feedback after a use: worked / partly / didn't, with a note. Claude sends its own read right after grading (`reported_by="claude"`), then asks the operator the card's feedback question and sends their answer (`reported_by="operator"`). Both go to the team's usage log on GitHub. |
 | `leaderboard` | Two rankings side by side: most pulled (installs plus card reads) and best feedback (people's verdicts, plus Claude's reads at half weight). |
@@ -102,7 +102,7 @@ The same eleven tools also run as a remote MCP server on Cloudflare Workers ([`w
 4. **Add the two secrets** on the new Worker, under Settings > Variables and Secrets, type **Secret**:
    - `GITHUB_TOKEN`: the key from step 1.
    - `ACCESS_KEY`: any long random string, like a password for the demo.
-5. **Connect Claude:** in Claude, Settings > Connectors > Add custom connector, with the URL `https://workflow-cards.<your-subdomain>.workers.dev/mcp/<ACCESS_KEY>`. Give reviewers the same URL.
+5. **Connect Claude:** in Claude, Settings > Plugins (Connectors in older Claude apps) > Add custom connector, with the URL `https://workflow-cards.<your-subdomain>.workers.dev/mcp/<ACCESS_KEY>`. Give reviewers the same URL, pasted as plain text: some mail apps wrap links in a redirect (Gmail sends `https://www.google.com/url?q=...`), and the connector needs the address itself.
 
 Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says what's missing if a secret isn't set.
 
@@ -127,7 +127,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 42 tests: demo cases, checks, search, the PII scan, skills over MCP, publish, install, feedback and the team usage log (GitHub faked)
+python -m pytest -q                     # 46 tests: demo cases, checks, search, the PII scan, skills over MCP, publish, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 

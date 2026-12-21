@@ -68,4 +68,4 @@ def test_a_skills_version_tag_changes_with_any_of_its_files(monkeypatch):
 def test_installing_a_skill_says_the_copy_is_frozen(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_CARDS_SKILLS_DIR", str(tmp_path / "skills"))
     monkeypatch.setenv("WORKFLOW_CARDS_INSTALLS", str(tmp_path / "installed"))
-    assert "frozen" in core.install("prior-auth-letter")["frozen_copy"]
+    assert "frozen" in core.install("prior-auth-letter")["installing_is_optional"]

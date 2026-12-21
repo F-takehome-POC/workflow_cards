@@ -62,6 +62,13 @@ describe("same answers as the Python server on the demo cases", () => {
       const slim = (fs: any[]) => fs.map((f) => [f.kind, f.check, f.severity, f.message]);
       expect(slim(got.findings)).toEqual(slim(want.check.findings));
       expect(got.fit_questions_for_operator).toEqual(want.check.fit_questions_for_operator);
+      expect(got.still_needs_a_person).toEqual(want.check.still_needs_a_person);
+      // Flat dotted keys ("patient.name"), the way the card names its inputs, give the same answer.
+      const flat = Object.fromEntries(Object.entries<any>(inputs).flatMap(([k, v]) =>
+        v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).map(([kk, vv]) => [`${k}.${kk}`, vv]) : [[k, v]]));
+      const dotted = await reg().checkCase(want.workflow, flat, read(dir + "case-notes.md"));
+      expect(slim(dotted.findings)).toEqual(slim(want.check.findings));
+      expect(dotted.verdict).toBe(want.check.verdict);
       for (const key of Object.keys(want).filter((k) => k.startsWith("grade_"))) {
         const g = await reg().gradeOutput(want.workflow, inputs, read(dir + key.slice(6)));
         expect(g.machine_verdict).toBe(want[key].machine_verdict);
@@ -155,7 +162,7 @@ describe("author side", () => {
     const after = (await reg().skillFiles()).skills.find((x) => x.uri.includes("claim-denial-decoder"))!._meta["workflow-cards/version"];
     expect(after).not.toBe(before);
     const inst = await reg().install("prior-auth-letter", false);
-    expect(inst.frozen_copy).toContain("frozen");
+    expect(inst.installing_is_optional).toMatch(/^Installing is optional.*frozen/);
   });
 
   it("a share saves straight onto main and is live at once, with no branch or pull request", async () => {

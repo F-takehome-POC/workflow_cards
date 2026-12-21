@@ -132,21 +132,23 @@ export function buildServer(reg: Registry): McpServer {
   }, ({ workflow_id }) => wrap(() => reg.serve(workflow_id)));
 
   mcp.registerTool("install_workflow", {
-    description: "Download a shared workflow so this Claude can use it, with nothing to do by hand. Returns every file and a download_zip link. " +
+    description: "Download a shared workflow so this Claude can use it, with nothing to do by hand. Optional for Claude skills: this connector " +
+      "already serves them as skills, always the latest version. Returns every file and a download_zip link. " +
       "If you can write to the operator's machine (Claude Code), save a Claude skill under ~/.claude/skills/<id>/ keeping the paths. " +
       "Otherwise give the person the download_zip link to upload as a skill in Claude's settings. Set include_files=false to get only the link.",
     inputSchema: { workflow_id: z.string(), include_files: z.boolean().optional() },
   }, ({ workflow_id, include_files }) => wrap(() => reg.install(workflow_id, include_files ?? true)));
 
   mcp.registerTool("check_case", {
-    description: "BEFORE running a workflow. Pass the inputs you collected (keys = the card's input ids) and the raw case notes. Returns a verdict " +
-      "(ready / ready_with_gaps / blocked), every missing, invalid or conflicting input, and the fit questions to put to the person. " +
+    description: "BEFORE running a workflow. Pass the inputs you collected (keyed by the card's input ids, as nested objects or flat dotted keys " +
+      "like \"patient.name\") and the raw case notes. Returns a verdict (ready / ready_with_gaps / blocked), every missing, invalid or " +
+      "conflicting input, the fit questions to put to the person, and the list of what still needs a person. " +
       "Carry the findings into the run as items to confirm. Nothing about the case is stored.",
     inputSchema: { workflow_id: z.string(), inputs, case_notes: z.string().optional() },
   }, ({ workflow_id, inputs, case_notes }) => wrap(() => reg.checkCase(workflow_id, inputs, case_notes ?? "")));
 
   mcp.registerTool("grade_output", {
-    description: "AFTER running a workflow. Runs the card's machine checks on the output (e.g. no codes that weren't in the inputs), returns the " +
+    description: "AFTER running a workflow. Pass the same inputs as check_case. Runs the card's machine checks on the output (e.g. no codes that weren't in the inputs), returns the " +
       "checklist items you must judge with a quoted line as evidence, and the list of decisions that still need a person. Nothing is stored.",
     inputSchema: { workflow_id: z.string(), inputs, output: z.string() },
   }, ({ workflow_id, inputs, output }) => wrap(() => reg.gradeOutput(workflow_id, inputs, output)));

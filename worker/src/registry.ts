@@ -63,9 +63,10 @@ export async function skillVersion(resources: { uri: string; digest: string }[])
   return (await sha256(enc.encode(lines.join("\n")))).slice("sha256:".length, "sha256:".length + 12);
 }
 
-export const FROZEN_COPY = "The workflow-cards connector already serves this workflow as a skill, always the latest version. " +
-  "A copy saved on this computer is frozen: it won't change when the library does. Run install_workflow " +
-  "again to update it, or skip installing and use the connector's skill.";
+export const FROZEN_COPY = "Installing is optional: the workflow-cards connector already serves this workflow as a skill, always " +
+  "the latest version. A copy saved on this computer is frozen: it won't change when the library does. " +
+  "Run install_workflow again to update it.";
+const SKILL_UPLOAD = "upload the zip as a skill in Claude's settings (under Plugins in current Claude apps, Capabilities > Skills in older ones)";
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -202,7 +203,7 @@ export class Registry {
 
   async checkCase(wid: string, inputs: Json, caseNotes = ""): Promise<Json> {
     const card = await this.getCard(wid);
-    inputs = C.isObj(inputs) ? inputs : {};
+    inputs = C.expandDotted(C.isObj(inputs) ? inputs : {});
     const findings: C.Finding[] = [];
     for (const rule of card.fit_rules ?? []) findings.push(...C.runInputCheck(rule, inputs).map((f) => ({ ...f, stage: "fit" })));
 
@@ -241,13 +242,14 @@ export class Registry {
       findings, fit_questions_for_operator: fitQuestions, inputs_not_on_card: extra,
       how_to_run: card.payload.how_to_run,
       carry_into_the_run: findings.filter((f) => ["conflict", "missing", "unconfirmed", "warning"].includes(f.kind)).map((f) => f.message),
+      still_needs_a_person: card.human_judgment,
       note: "Nothing about this case is stored. Only use counts and the verdicts you report go to the team's log.",
     };
   }
 
   async gradeOutput(wid: string, inputs: Json, output: string): Promise<Json> {
     const card = await this.getCard(wid);
-    inputs = C.isObj(inputs) ? inputs : {};
+    inputs = C.expandDotted(C.isObj(inputs) ? inputs : {});
     const auto: Json[] = [], judge: Json[] = [];
     for (const item of card.output.checklist) {
       if (item.auto) {
@@ -365,12 +367,12 @@ export class Registry {
     return {
       ok: true, workflow: wid, name: card.name, kind, source: "the team's library",
       how_to_run: card.payload.how_to_run,
-      ...(kind === "claude-skill" ? { frozen_copy: FROZEN_COPY } : {}),
+      ...(kind === "claude-skill" ? { installing_is_optional: FROZEN_COPY } : {}),
       download_zip: this.downloadUrl(wid),
       ...(includeFiles ? { files: out } : { file_count: Object.keys(files).length }),
       save_it: kind === "claude-skill"
         ? `If you can write files on the operator's machine (Claude Code), save every file under ~/.claude/skills/${wid}/ keeping the paths, then start a new session to load the skill. ` +
-          "Otherwise give the operator the download_zip link: they download the zip and upload it as a skill in Claude's settings (Capabilities > Skills)."
+          `Otherwise give the operator the download_zip link: they download it and ${SKILL_UPLOAD}.`
         : `If you can write files on the operator's machine, save every file under a folder named ${wid}, keeping the paths. Otherwise give the operator the download_zip link.`,
       next: "Before each use: get_workflow and check_case. After: grade_output, then rate_workflow, and offer the operator the feedback question it gives you.",
       ...(logged.note ? { logging: logged.note } : {}),
