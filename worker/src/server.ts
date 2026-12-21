@@ -27,7 +27,8 @@ the person grade_output's feedback question. If they answer, call rate_workflow 
 reported_by="operator". Never put patient details in a note.
 
 Sharing a workflow: start_sharing -> interview the author -> preview_share -> author reads the preview ->
-share_workflow, which puts it live in the library right away.
+share_workflow, which puts it live in the library right away. Every share is scanned for personal information (PII)
+and secrets, and one that has any is refused; scan_for_pii runs the same scan on a skill by itself, before sharing.
 
 Improving a workflow: anyone can share a change to an existing one, not only whoever shared it first. Get it with
 get_workflow, make the change with the person, then preview_share and share_workflow with the same id. The change
@@ -135,9 +136,20 @@ export function buildServer(reg: Registry): McpServer {
 
   mcp.registerTool("preview_share", {
     description: "Sharing a workflow, step 2. A preview: puts the card, a generated README and the untouched workflow together, " +
-      "checks the card, looks for secrets or patient identifiers, and runs the examples as tests. Nothing is shared yet. Show the author the README preview.",
+      "checks the card, scans for secrets and personal information (PII), and runs the examples as tests. Nothing is shared yet. Show the author the README preview.",
     inputSchema: { card_yaml: z.string(), files },
   }, ({ card_yaml, files }) => wrap(() => reg.stage(card_yaml, files ?? {}).result));
+
+  mcp.registerTool("scan_for_pii", {
+    description: "Check a skill or workflow for personal information (PII) before sharing it: people's names, dates of birth, ID and record numbers, " +
+      "street addresses, Social Security, Medicare, license and passport numbers, payment cards, email addresses, phone numbers and IP addresses. " +
+      "Returns what it found with the file, line and how to fix it, plus the made-up details it let through because the file or line is marked " +
+      "synthetic. preview_share and share_workflow run the same scan. Nothing is saved.",
+    inputSchema: {
+      files: z.record(z.string(), z.string())
+        .describe("Every file to check as text, keyed by its path, e.g. {\"SKILL.md\": \"...\", \"examples/01/input.json\": \"...\"}."),
+    },
+  }, ({ files }) => wrap(() => reg.scanForPii(files)));
 
   mcp.registerTool("share_workflow", {
     description: "Sharing a workflow, step 3. Only after the author approved the preview. Send the same card_yaml and files as preview_share. " +

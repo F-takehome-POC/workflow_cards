@@ -6,12 +6,14 @@ import { unzipSync } from "fflate";
 import { GitHub } from "../src/github";
 import { Registry, resetCaches, runExamples, validateCard, loadCardText } from "../src/registry";
 import { scrub } from "../src/checks";
+import * as PII from "../src/pii";
 import worker from "../src/index";
 import { FakeGitHub, checkoutFiles } from "./fakeGithub";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = join(HERE, "..", "..");
 const parity = JSON.parse(readFileSync(join(HERE, "fixtures", "parity.json"), "utf8"));
+const piiParity = JSON.parse(readFileSync(join(HERE, "fixtures", "pii_parity.json"), "utf8"));
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const KEY = "test-key-123";
 
@@ -168,6 +170,18 @@ describe("author side", () => {
     expect(Object.keys(fake.files("main"))).toContain("workflows/claim-denial-decoder-copy/workflow-card.yaml");
   });
 
+  it("preview and publish refuse a skill with personal information in it", async () => {
+    const { card, files } = workflowAsFiles("claim-denial-decoder");
+    files["payload/SKILL.md"] += "\nWorked case: Patient: Maria Gonzalez, DOB: 03/14/1984\n";
+    const s = reg().stage(card, files);
+    expect(s.ok).toBe(false);
+    expect(s.result.possible_secrets_or_identifiers.map((h: any) => h.kind).sort()).toEqual(["Date of birth", "Person's name"]);
+    expect(s.result.personal_information_scan.clean).toBe(false);
+    const r = await reg().publish(card, files);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("personal information");
+  });
+
   it("publish refuses a payload with a secret in it", async () => {
     const { card, files } = workflowAsFiles("claim-denial-decoder");
     files["payload/notes.md"] = "token ghp_" + "a".repeat(36);
@@ -204,7 +218,7 @@ describe("the Worker over HTTP", () => {
     expect((await rpc("tools/list", {}, KEY, { ...env, ACCESS_KEY: undefined })).status).toBe(404);
   });
 
-  it("initialize, list the ten tools and call one", async () => {
+  it("initialize, list the eleven tools and call one", async () => {
     const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     expect(init.status).toBe(200);
     const initBody: any = await init.json();
@@ -212,7 +226,11 @@ describe("the Worker over HTTP", () => {
     expect(initBody.result.instructions).toContain("check_case");
     const list: any = await (await rpc("tools/list")).json();
     expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(
-      ["check_case", "get_workflow", "grade_output", "install_workflow", "leaderboard", "preview_share", "rate_workflow", "search_workflows", "share_workflow", "start_sharing"]);
+      ["check_case", "get_workflow", "grade_output", "install_workflow", "leaderboard", "preview_share", "rate_workflow", "scan_for_pii", "search_workflows", "share_workflow", "start_sharing"]);
+    const scanned: any = await (await rpc("tools/call", { name: "scan_for_pii", arguments: { files: { "SKILL.md": "Patient: Maria Gonzalez" } } })).json();
+    const scan = JSON.parse(scanned.result.content[0].text);
+    expect(scan.clean).toBe(false);
+    expect(scan.found[0]).toMatchObject({ file: "SKILL.md", line: 1, kind: "Person's name", match: "Mar…" });
     const call: any = await (await rpc("tools/call", { name: "search_workflows", arguments: { query: "prior auth letter for a biologic" } })).json();
     expect(JSON.parse(call.result.content[0].text)[0].id).toBe("prior-auth-letter");
     const lb: any = await (await rpc("tools/call", { name: "leaderboard", arguments: {} })).json();
@@ -266,6 +284,27 @@ describe("the Worker over HTTP", () => {
   it("says what's missing when the secrets aren't set", async () => {
     const home = await (await worker.fetch(new Request("https://wc.example.workers.dev/"), { ...env, GITHUB_TOKEN: undefined })).text();
     expect(home).toContain("add GITHUB_TOKEN as a secret");
+  });
+});
+
+describe("PII scan", () => {
+  for (const [name, want] of Object.entries<any>(piiParity)) {
+    it(`gives the Python server's answers: ${name}`, () => {
+      const texts: Record<string, string> = want.texts ??
+        Object.fromEntries(want.files.map((f: string) => [f, read(`${want.root}/${f}`)]));
+      const { found, allowed } = PII.find(texts);
+      expect(found).toEqual(want.found);
+      expect(allowed).toEqual(want.allowed);
+    });
+  }
+
+  it("every workflow in the library is clean", () => {
+    for (const [name, want] of Object.entries<any>(piiParity)) if (name.startsWith("workflows/")) expect(want.found).toEqual([]);
+  });
+
+  it("rate_workflow drops a note that names a patient", async () => {
+    const r = await reg().reportUse("prior-auth-letter", "worked", "Patient: Maria Gonzalez was approved", "", "operator");
+    expect(r.left_out).toContain("note");
   });
 });
 

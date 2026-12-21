@@ -12,6 +12,8 @@ import re
 from datetime import date
 from typing import Any
 
+from . import pii
+
 MISSING = object()
 
 
@@ -249,27 +251,18 @@ def run_output_check(check: dict, inputs: dict, output: str) -> tuple[bool, str]
 
 # ---------------------------------------------------------------- scrub before publish
 
-SCRUB_PATTERNS = {
-    "US SSN": r"\b\d{3}-\d{2}-\d{4}\b",
-    "API key or token": r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b",
-    "Email address": r"\b[A-Za-z0-9._%+-]+@(?!example\.(com|org)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
-    "Phone number": r"\b\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b",
-    "Date of birth label": r"\b(DOB|date of birth)\s*[:=]\s*\d",
+SECRET_PATTERNS = {
+    "API key or token": r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b",
 }
-SYNTHETIC_MARKERS = re.compile(r"(synthetic|fictional|made[- ]up|example\.com|555-01\d\d)", re.IGNORECASE)
 
 
 def scrub(texts: dict[str, str]) -> list[dict]:
-    """Flag text that looks like secrets or patient identifiers. Files marked as
-    synthetic still get flagged for emails/phones only if not on reserved test ranges."""
+    """Flag text that looks like a secret or personal information (see pii.py for what counts and what's allowed).
+    Anything returned blocks a share and keeps a rating note from being saved."""
     hits = []
     for name, text in texts.items():
-        for label, rx in SCRUB_PATTERNS.items():
+        for label, rx in SECRET_PATTERNS.items():
             for m in re.finditer(rx, text, re.IGNORECASE):
-                val = m.group(0)
-                if label == "Phone number" and re.search(r"555[-. ]01\d\d", val):
-                    continue  # reserved fictional range
-                if label == "Date of birth label" and SYNTHETIC_MARKERS.search(text):
-                    continue
-                hits.append({"file": name, "kind": label, "match": val[:6] + "…"})
-    return hits
+                hits.append({"file": name, "line": text.count("\n", 0, m.start()) + 1, "kind": label, "match": pii.mask(m.group(0))})
+    found, _ = pii.find(texts)
+    return hits + [{k: h[k] for k in ("file", "line", "kind", "match")} for h in found]

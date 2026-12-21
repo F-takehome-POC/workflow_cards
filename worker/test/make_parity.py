@@ -17,3 +17,24 @@ for case in sorted(pathlib.Path("demo/cases").iterdir()):
     out[case.name] = r
 pathlib.Path("worker/test/fixtures/parity.json").write_text(json.dumps(out, indent=2, default=str) + "\n")
 print({k: (v["check"]["verdict"], {g: v[g]["machine_verdict"] for g in v if g.startswith("grade_")}) for k, v in out.items()})
+
+# The PII scan: Python's answers on sample texts and on every workflow and demo folder, for the Worker's pii.ts.
+from workflow_cards import pii
+sys.path.insert(0, "tests")
+from test_pii import REAL, FAKE_OR_PLACEHOLDER
+samples = {
+    "real": {"notes.md": REAL},
+    "fake_or_placeholder": {"skill.md": FAKE_OR_PLACEHOLDER},
+    "synthetic_file": {"examples/01/input.md": "Synthetic case, not a real patient.\n" + REAL},
+    "marker_on_one_line": {"SKILL.md": "# Skill\n" * 5 + "Patient: Jordan Ellis (synthetic)\nPatient: Maria Gonzalez"},
+}
+scans = {}
+for name, texts in samples.items():
+    found, allowed = pii.find(texts)
+    scans[name] = {"texts": texts, "found": found, "allowed": allowed}
+for root in sorted([*pathlib.Path("workflows").iterdir(), pathlib.Path("demo")]):
+    texts = pii.read_texts(str(root))
+    found, allowed = pii.find(texts)
+    scans[str(root)] = {"root": str(root), "files": sorted(texts), "found": found, "allowed": allowed}
+pathlib.Path("worker/test/fixtures/pii_parity.json").write_text(json.dumps(scans, indent=2, ensure_ascii=False) + "\n")
+print({k: (len(v["found"]), len(v["allowed"])) for k, v in scans.items()})

@@ -1,6 +1,8 @@
 // Deterministic checks a workflow card can declare. A line-for-line port of workflow_cards/checks.py, so the
 // hosted server and the Python package judge a case and an output the same way.
 
+import * as PII from "./pii";
+
 export type Json = any;
 export type Finding = Record<string, Json> & { kind: string; check: string; severity: string; message: string };
 
@@ -240,31 +242,23 @@ export function runOutputCheck(check: Json, inputs: Json, output: string): [bool
   return [false, `unknown output check \`${t}\``];
 }
 
-// ------------------------------------------------------------------ scrub: secrets and patient identifiers
+// ------------------------------------------------------------------ scrub: secrets and personal information
 
-const SCRUB_PATTERNS: Record<string, string> = {
-  "US SSN": "\\b\\d{3}-\\d{2}-\\d{4}\\b",
+const SECRET_PATTERNS: Record<string, string> = {
   "API key or token": "\\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\\b",
-  "Email address": "\\b[A-Za-z0-9._%+-]+@(?!example\\.(com|org)\\b)[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b",
-  "Phone number": "\\b\\(?\\d{3}\\)?[-. ]\\d{3}[-. ]\\d{4}\\b",
-  "Date of birth label": "\\b(DOB|date of birth)\\s*[:=]\\s*\\d",
 };
-const SYNTHETIC = /(synthetic|fictional|made[- ]up|example\.com|555-01\d\d)/i;
 
-export type ScrubHit = { file: string; kind: string; match: string };
+export type ScrubHit = { file: string; line: number; kind: string; match: string };
 
-/** Flag text that looks like a secret or a patient identifier. Reserved fictional phone numbers are allowed. */
+/** Flag text that looks like a secret or personal information (see pii.ts for what counts and what's allowed).
+ *  Anything returned blocks a share and keeps a rating note from being saved. */
 export function scrub(texts: Record<string, string>): ScrubHit[] {
   const hits: ScrubHit[] = [];
   for (const [file, text] of Object.entries(texts)) {
-    for (const [kind, rx] of Object.entries(SCRUB_PATTERNS)) {
-      for (const m of text.matchAll(new RegExp(rx, "gi"))) {
-        const val = m[0];
-        if (kind === "Phone number" && /555[-. ]01\d\d/.test(val)) continue;
-        if (kind === "Date of birth label" && SYNTHETIC.test(text)) continue;
-        hits.push({ file, kind, match: val.slice(0, 6) + "…" });
-      }
+    for (const [kind, rx] of Object.entries(SECRET_PATTERNS)) {
+      for (const m of text.matchAll(new RegExp(rx, "gi")))
+        hits.push({ file, line: text.slice(0, m.index).split("\n").length, kind, match: PII.mask(m[0]) });
     }
   }
-  return hits;
+  return [...hits, ...PII.find(texts).found.map(({ file, line, kind, match }) => ({ file, line, kind, match }))];
 }

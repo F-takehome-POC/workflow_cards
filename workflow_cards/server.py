@@ -38,7 +38,8 @@ the person grade_output's feedback question. If they answer, call rate_workflow 
 reported_by="operator". Never put patient details in a note.
 
 Sharing a workflow: start_sharing -> interview the author -> preview_share -> author reads the preview ->
-share_workflow, which puts it live in the library right away.
+share_workflow, which puts it live in the library right away. Every share is scanned for personal information (PII)
+and secrets, and one that has any is refused; scan_for_pii runs the same scan on a skill by itself, before sharing.
 
 Improving a workflow: anyone can share a change to an existing one, not only whoever shared it first. Get it with
 get_workflow, make the change with the person, then preview_share and share_workflow with the same id. The change
@@ -154,10 +155,20 @@ def start_sharing(payload_path: str = "") -> str:
 @mcp.tool()
 def preview_share(card_yaml: str, payload_path: str = "", examples: list[dict] | None = None) -> str:
     """Sharing a workflow, step 2. A preview: puts the card, a generated README and the untouched workflow together,
-    checks the card, looks for secrets or patient identifiers, and runs the examples as tests. Nothing is shared yet.
+    checks the card, scans for secrets and personal information (PII), and runs the examples as tests. Nothing is shared yet.
     Show the author the README preview. examples: [{input_path, input_text, output_path, output_text}] matching the
     paths in the card."""
     return _guard(core.stage, card_yaml, payload_path, examples)
+
+
+@mcp.tool()
+def scan_for_pii(path: str = "", files: dict | None = None) -> str:
+    """Check a skill or workflow for personal information (PII) before sharing it: people's names, dates of birth,
+    ID and record numbers, street addresses, Social Security, Medicare, license and passport numbers, payment cards,
+    email addresses, phone numbers and IP addresses. Give a path to a file or folder, or files as {path: text}.
+    Returns what it found with the file, line and how to fix it, plus the made-up details it let through because the
+    file or line is marked synthetic. preview_share and share_workflow run the same scan. Nothing is saved."""
+    return _guard(core.scan_for_pii, path, files)
 
 
 @mcp.tool()

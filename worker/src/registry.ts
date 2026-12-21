@@ -6,6 +6,7 @@ import { Validator } from "@cfworker/json-schema";
 import { zipSync } from "fflate";
 import schema from "../../spec/workflow-card.schema.json";
 import * as C from "./checks";
+import * as PII from "./pii";
 import { FileMap, GitHub, GitHubError, saveWorkflow } from "./github";
 
 type Json = any;
@@ -418,7 +419,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
   }
 
   /** Build the registry folder in memory: card + generated README + payload + examples. Validates the card, scans for
-   *  secrets and patient identifiers, and runs the examples as tests. Nothing is written. */
+   *  secrets and personal information (PII), and runs the examples as tests. Nothing is written. */
   stage(cardYaml: string, files: Record<string, string> = {}): { ok: boolean; result: Json; card?: Card; folder?: FileMap } {
     let card: Card;
     try { card = loadCardText(cardYaml); } catch (e) { return { ok: false, result: { ok: false, errors: [`Card isn't valid YAML: ${(e as Error).message}`] } }; }
@@ -446,12 +447,18 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     const texts: Record<string, string> = {};
     for (const [rel, c] of Object.entries(folder)) texts[rel] = dec.decode(c);
     const hits = C.scrub(texts);
+    const pii = PII.scan(texts);
     const evals = runExamples(card, folder);
     const ok = !errors.length && !hits.length && evals.length > 0 && evals.every((r) => r.result === "pass");
     return {
       ok, card, folder,
       result: {
-        ok, workflow: card.id, errors, possible_secrets_or_identifiers: hits, examples_as_tests: evals, readme_preview: readme,
+        ok, workflow: card.id, errors, possible_secrets_or_identifiers: hits,
+        personal_information_scan: {
+          clean: pii.clean, allowed_as_synthetic: pii.allowed_as_synthetic,
+          how_to_fix: Object.fromEntries(pii.found.map((h) => [h.kind, h.how_to_fix])), definition: pii.definition,
+        },
+        examples_as_tests: evals, readme_preview: readme,
         files: Object.keys(folder).sort(),
         next: ok ? "Show the author the README preview and any problems. Call share_workflow with the same card and files only after they say yes: it goes live in the library right away."
           : "Fix the problems above, then stage again.",
@@ -459,9 +466,19 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
     };
   }
 
+  /** The PII scan on a skill or workflow as it is, sent as {path: text}. Nothing is saved. */
+  scanForPii(files: Record<string, string>): Json {
+    if (!files || !Object.keys(files).length) throw new ToolError("Send the files to check as {path: text}.");
+    const texts: Record<string, string> = {};
+    let total = 0;
+    for (const [rel, text] of Object.entries(files)) { texts[rel] = String(text); total += texts[rel].length; }
+    if (total > 1_500_000) throw new ToolError("Too much text for the hosted server (1.5 MB at most). Scan the payload in parts.");
+    return PII.scan(texts);
+  }
+
   async publish(cardYaml: string, files: Record<string, string> = {}): Promise<Json> {
     const staged = this.stage(cardYaml, files);
-    if (!staged.ok) return { ok: false, error: "Not published: the card is invalid, an example fails its checks, or something looks like a secret or patient identifier.", ...staged.result };
+    if (!staged.ok) return { ok: false, error: "Not published: the card is invalid, an example fails its checks, or something looks like a secret or personal information.", ...staged.result };
     const since = new Date(this.now().getTime() - 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
     const recent = await this.s.gh.workflowSavesSince(this.s.owner, this.s.repo, this.s.branch, since);
     if (recent >= this.s.dailyPublishLimit)
@@ -473,7 +490,7 @@ ${fbTrs}</table></div></div><p class=s>Generated ${now} from ${source}.</p></htm
       `- Shared by: ${card.owner?.name}` + (card.owner?.team ? ` (${card.owner.team})` : ""),
       `- Payload: ${card.payload.type}` + (card.payload.repo && !card.payload.path ? `, in its own repo: ${card.payload.repo}` : ""),
       `- Examples as tests: ${evals.filter((r) => r.result === "pass").length} of ${evals.length} pass the card's own checks`,
-      "- Secret and patient-identifier scan: clean", "",
+      "- Secret and personal-information (PII) scan: clean", "",
       "_Shared through the hosted workflow-cards server._",
     ].join("\n");
     const result = await saveWorkflow(this.s.gh, staged.folder!, card.id, card.name, body, this.s.owner, this.s.repo, this.s.branch);
@@ -646,6 +663,8 @@ Ask about:
 6. What must stay with a person, and why.
 7. Three real-shaped examples (synthetic data only): the input you'd give and the output you'd accept.
    These become the workflow's regression tests, so pick one plain case and at least one awkward one.
+   Start each example file with a line saying it's synthetic: the personal-information scan lets made-up names,
+   birth dates and ID numbers through only in a file or on a line marked synthetic or fictional.
 8. The payload itself: what it is (prompt, Claude skill, Python, a whole app), how to run it, what it needs,
    and its license if it came from someone else.
 

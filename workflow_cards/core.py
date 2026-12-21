@@ -19,6 +19,7 @@ from typing import Any
 import yaml
 
 from . import checks as C
+from . import pii as P
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "spec" / "workflow-card.schema.json"
@@ -619,6 +620,8 @@ Ask about:
 6. What must stay with a person, and why.
 7. Three real-shaped examples (synthetic data only): the input you'd give and the output you'd accept.
    These become the workflow's regression tests, so pick one plain case and at least one awkward one.
+   Start each example file with a line saying it's synthetic: the personal-information scan lets made-up names,
+   birth dates and ID numbers through only in a file or on a line marked synthetic or fictional.
 8. The payload itself: what it is (prompt, Claude skill, Python, a whole app), how to run it, what it needs,
    and its license if it came from someone else.
 
@@ -646,8 +649,21 @@ def detect_payload(path: Path) -> dict:
 def start_publish(payload_path: str = "") -> dict:
     template = (ROOT / "spec" / "card-template.yaml").read_text()
     detected = detect_payload(Path(payload_path).expanduser()) if payload_path else None
-    return {"interview_for_the_author": INTERVIEW, "detected_payload": detected, "card_template": template,
-            "schema": str(SPEC), "rule": "The card is a separate file from the payload. Never rewrite the payload to fit the card."}
+    out = {"interview_for_the_author": INTERVIEW, "detected_payload": detected, "card_template": template,
+           "schema": str(SPEC), "rule": "The card is a separate file from the payload. Never rewrite the payload to fit the card."}
+    if payload_path and Path(payload_path).expanduser().exists():
+        out["personal_information_scan"] = scan_for_pii(payload_path)
+    return out
+
+
+def scan_for_pii(path: str = "", files: dict[str, str] | None = None) -> dict:
+    """The PII scan on a skill or workflow as it is: a file or folder on disk, or {path: text}. Nothing is saved."""
+    if files is None and not path:
+        return {"ok": False, "error": "Give a path to a file or folder, or files as {path: text}."}
+    if files is None and not Path(path).expanduser().exists():
+        return {"ok": False, "error": f"Nothing at {path}."}
+    texts = {str(k): str(v) for k, v in files.items()} if files is not None else P.read_texts(path)
+    return P.scan(texts)
 
 
 def staging_root() -> Path:
@@ -732,9 +748,13 @@ def stage(card_yaml: str, payload_path: str = "", examples: list[dict] | None = 
 
     texts = {str(p.relative_to(dest)): p.read_text(errors="ignore") for p in dest.rglob("*") if p.is_file() and p.stat().st_size < 2_000_000}
     scrub_hits = C.scrub(texts)
+    pii_scan = P.scan(texts)
     eval_results = run_examples(card, dest)
     ok = not errors and not scrub_hits and all(r["result"] == "pass" for r in eval_results)
     return {"ok": ok, "staged_at": str(dest), "errors": errors, "possible_secrets_or_identifiers": scrub_hits,
+            "personal_information_scan": {"clean": pii_scan["clean"], "allowed_as_synthetic": pii_scan["allowed_as_synthetic"],
+                                          "how_to_fix": {h["kind"]: h["how_to_fix"] for h in pii_scan["found"]},
+                                          "definition": pii_scan["definition"]},
             "examples_as_tests": eval_results, "readme_preview": readme,
             "next": "Show the author the README preview and any problems. Share it only after they say yes: it goes live in the library right away." if ok else "Fix the problems above, then stage again."}
 
@@ -754,7 +774,7 @@ def publish(wid: str, backend: str = "github") -> dict:
     recheck = run_examples(card, dest)
     hits = C.scrub({str(p.relative_to(dest)): p.read_text(errors="ignore") for p in dest.rglob("*") if p.is_file() and ".git" not in p.parts})
     if validate_card(card) or hits or any(r["result"] != "pass" for r in recheck):
-        return {"ok": False, "error": "Card is invalid, an example fails its checks, or something looks like a secret. Stage again."}
+        return {"ok": False, "error": "Card is invalid, an example fails its checks, or something looks like a secret or personal information. Stage again."}
 
     if backend == "local":
         target = workflows_root() / wid
@@ -774,7 +794,7 @@ def publish(wid: str, backend: str = "github") -> dict:
             f"- Shared by: {card['owner'].get('name')}" + (f" ({card['owner']['team']})" if card['owner'].get('team') else ""),
             f"- Payload: {card['payload']['type']}" + (f", in its own repo: {card['payload']['repo']}" if card['payload'].get('repo') and not card['payload'].get('path') else ""),
             f"- Examples as tests: {passed} of {len(recheck)} pass the card's own checks",
-            "- Secret and patient-identifier scan: clean",
+            "- Secret and personal-information (PII) scan: clean",
             "", "_Shared through workflow-cards._"])
         try:
             gh = G.GitHub(cfg.get("token", ""), cfg["api"])

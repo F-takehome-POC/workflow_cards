@@ -1,0 +1,584 @@
+{
+  "real": {
+    "texts": {
+      "notes.md": "# Notes from last week\nPatient: Maria Gonzalez was seen on 2026-10-14.\n\"patient_name\": \"Robert Chen\",\n\"patient\": {\"name\": \"Alicia Brown\"},\n**Member:** Tom Weller\nDOB: 03/14/1984\ndate of birth March 3, 1980\nMember ID NRH-4471820\nMRN: 00123456\nSSN 123-45-6789\nCard 4111 1111 1111 1111\nMBI 1EG4-TE5-MK72\nEmail maria.g@gmail.com, phone (415) 555-2671\nLives at 742 Evergreen Terrace, IP 8.8.8.8\nPassport number: X12345678\n"
+    },
+    "found": [
+      {
+        "file": "notes.md",
+        "line": 2,
+        "kind": "Person's name",
+        "match": "Mar…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 3,
+        "kind": "Person's name",
+        "match": "Rob…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 4,
+        "kind": "Person's name",
+        "match": "Ali…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 5,
+        "kind": "Person's name",
+        "match": "Tom…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 6,
+        "kind": "Date of birth",
+        "match": "03/…",
+        "how_to_fix": "Use a made-up date in a file marked synthetic, or [date of birth] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 7,
+        "kind": "Date of birth",
+        "match": "Mar…",
+        "how_to_fix": "Use a made-up date in a file marked synthetic, or [date of birth] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 8,
+        "kind": "Record or ID number",
+        "match": "NRH…",
+        "how_to_fix": "Use a made-up number in a file marked synthetic, or [member ID] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 9,
+        "kind": "Record or ID number",
+        "match": "001…",
+        "how_to_fix": "Use a made-up number in a file marked synthetic, or [member ID] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 10,
+        "kind": "US SSN",
+        "match": "123…",
+        "how_to_fix": "Remove it. If an example needs one, use a 900-series number (900-00-0001), which is never issued."
+      },
+      {
+        "file": "notes.md",
+        "line": 11,
+        "kind": "Payment card number",
+        "match": "411…",
+        "how_to_fix": "Remove it. A workflow never needs a real card number."
+      },
+      {
+        "file": "notes.md",
+        "line": 12,
+        "kind": "Medicare number (MBI)",
+        "match": "1EG…",
+        "how_to_fix": "Remove it, or use CMS's sample number 1EG4-TE5-MK73."
+      },
+      {
+        "file": "notes.md",
+        "line": 13,
+        "kind": "Email address",
+        "match": "mar…",
+        "how_to_fix": "Remove it, or use an address at example.com."
+      },
+      {
+        "file": "notes.md",
+        "line": 13,
+        "kind": "Phone number",
+        "match": "415…",
+        "how_to_fix": "Remove it, or use a number from 555-0100 to 555-0199, which is reserved for fiction."
+      },
+      {
+        "file": "notes.md",
+        "line": 14,
+        "kind": "IP address",
+        "match": "8.8…",
+        "how_to_fix": "Remove it, or use one from 192.0.2.0 to 192.0.2.255, which is reserved for documentation."
+      },
+      {
+        "file": "notes.md",
+        "line": 14,
+        "kind": "Street address",
+        "match": "742…",
+        "how_to_fix": "Use a made-up address in a file marked synthetic, or [address] as a placeholder."
+      },
+      {
+        "file": "notes.md",
+        "line": 15,
+        "kind": "Driver's license or passport number",
+        "match": "X12…",
+        "how_to_fix": "Remove it, or use a made-up number in a file marked synthetic."
+      }
+    ],
+    "allowed": []
+  },
+  "fake_or_placeholder": {
+    "texts": {
+      "skill.md": "Patient: Jane Doe\nPatient: [patient name]\nPatient: Not Applicable\nCall 555-0142 or 1-800-555-1234, mail jane@example.com\nSSN 900-00-0001, MBI 1EG4-TE5-MK73, IP 192.0.2.10, 10.0.0.1, v1.2.3.4\nDOB: YYYY-MM-DD; Member ID: XXXX-1234; planned_start 2027-01-12; Dr. Priya Raman\nICD-10 L20.89, NDC 0024-5914-01, J2350, timestamp 20261218173403\nSeen 3 times by Dr. Raman. Version 2.4.0.\n"
+    },
+    "found": [],
+    "allowed": []
+  },
+  "synthetic_file": {
+    "texts": {
+      "examples/01/input.md": "Synthetic case, not a real patient.\n# Notes from last week\nPatient: Maria Gonzalez was seen on 2026-10-14.\n\"patient_name\": \"Robert Chen\",\n\"patient\": {\"name\": \"Alicia Brown\"},\n**Member:** Tom Weller\nDOB: 03/14/1984\ndate of birth March 3, 1980\nMember ID NRH-4471820\nMRN: 00123456\nSSN 123-45-6789\nCard 4111 1111 1111 1111\nMBI 1EG4-TE5-MK72\nEmail maria.g@gmail.com, phone (415) 555-2671\nLives at 742 Evergreen Terrace, IP 8.8.8.8\nPassport number: X12345678\n"
+    },
+    "found": [
+      {
+        "file": "examples/01/input.md",
+        "line": 11,
+        "kind": "US SSN",
+        "match": "123…",
+        "how_to_fix": "Remove it. If an example needs one, use a 900-series number (900-00-0001), which is never issued."
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 12,
+        "kind": "Payment card number",
+        "match": "411…",
+        "how_to_fix": "Remove it. A workflow never needs a real card number."
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 13,
+        "kind": "Medicare number (MBI)",
+        "match": "1EG…",
+        "how_to_fix": "Remove it, or use CMS's sample number 1EG4-TE5-MK73."
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 14,
+        "kind": "Email address",
+        "match": "mar…",
+        "how_to_fix": "Remove it, or use an address at example.com."
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 14,
+        "kind": "Phone number",
+        "match": "415…",
+        "how_to_fix": "Remove it, or use a number from 555-0100 to 555-0199, which is reserved for fiction."
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 15,
+        "kind": "IP address",
+        "match": "8.8…",
+        "how_to_fix": "Remove it, or use one from 192.0.2.0 to 192.0.2.255, which is reserved for documentation."
+      }
+    ],
+    "allowed": [
+      {
+        "file": "examples/01/input.md",
+        "line": 3,
+        "kind": "Person's name",
+        "match": "Mar…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 4,
+        "kind": "Person's name",
+        "match": "Rob…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 5,
+        "kind": "Person's name",
+        "match": "Ali…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Tom…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 7,
+        "kind": "Date of birth",
+        "match": "03/…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 8,
+        "kind": "Date of birth",
+        "match": "Mar…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 9,
+        "kind": "Record or ID number",
+        "match": "NRH…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 10,
+        "kind": "Record or ID number",
+        "match": "001…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 15,
+        "kind": "Street address",
+        "match": "742…"
+      },
+      {
+        "file": "examples/01/input.md",
+        "line": 16,
+        "kind": "Driver's license or passport number",
+        "match": "X12…"
+      }
+    ]
+  },
+  "marker_on_one_line": {
+    "texts": {
+      "SKILL.md": "# Skill\n# Skill\n# Skill\n# Skill\n# Skill\nPatient: Jordan Ellis (synthetic)\nPatient: Maria Gonzalez"
+    },
+    "found": [
+      {
+        "file": "SKILL.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Mar…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      }
+    ],
+    "allowed": [
+      {
+        "file": "SKILL.md",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Jor…"
+      }
+    ]
+  },
+  "demo": {
+    "root": "demo",
+    "files": [
+      "cases/1-ordinary/case-notes.md",
+      "cases/1-ordinary/inputs.json",
+      "cases/1-ordinary/letter.md",
+      "cases/1-ordinary/readout.md",
+      "cases/1-ordinary/run.json",
+      "cases/2-messy/case-notes.md",
+      "cases/2-messy/inputs.json",
+      "cases/2-messy/letter.md",
+      "cases/2-messy/naive-draft.md",
+      "run_demo.py",
+      "runs/1-ordinary.md",
+      "runs/2-messy.md"
+    ],
+    "found": [
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 76,
+        "kind": "Record or ID number",
+        "match": "NWH…",
+        "how_to_fix": "Use a made-up number in a file marked synthetic, or [member ID] as a placeholder."
+      },
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 77,
+        "kind": "Person's name",
+        "match": "Mor…",
+        "how_to_fix": "Use a made-up name marked (synthetic), or [patient name] as a placeholder."
+      }
+    ],
+    "allowed": [
+      {
+        "file": "cases/1-ordinary/case-notes.md",
+        "line": 8,
+        "kind": "Person's name",
+        "match": "Mor…"
+      },
+      {
+        "file": "cases/1-ordinary/case-notes.md",
+        "line": 8,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "cases/1-ordinary/inputs.json",
+        "line": 5,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "cases/1-ordinary/inputs.json",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Mor…"
+      },
+      {
+        "file": "cases/1-ordinary/letter.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Mor…"
+      },
+      {
+        "file": "cases/1-ordinary/letter.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "cases/2-messy/case-notes.md",
+        "line": 8,
+        "kind": "Person's name",
+        "match": "Ale…"
+      },
+      {
+        "file": "cases/2-messy/case-notes.md",
+        "line": 8,
+        "kind": "Record or ID number",
+        "match": "CVH…"
+      },
+      {
+        "file": "cases/2-messy/inputs.json",
+        "line": 5,
+        "kind": "Record or ID number",
+        "match": "CVH…"
+      },
+      {
+        "file": "cases/2-messy/inputs.json",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Ale…"
+      },
+      {
+        "file": "cases/2-messy/letter.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Ale…"
+      },
+      {
+        "file": "cases/2-messy/letter.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "CVH…"
+      },
+      {
+        "file": "cases/2-messy/naive-draft.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Ale…"
+      },
+      {
+        "file": "cases/2-messy/naive-draft.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "CVH…"
+      },
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 18,
+        "kind": "Person's name",
+        "match": "Mor…"
+      },
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 18,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 189,
+        "kind": "Person's name",
+        "match": "Mor…"
+      },
+      {
+        "file": "runs/1-ordinary.md",
+        "line": 189,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      }
+    ]
+  },
+  "workflows/benefits-verification-summary": {
+    "root": "workflows/benefits-verification-summary",
+    "files": [
+      "README.md",
+      "examples/01-ocrelizumab-ready/input.json",
+      "examples/01-ocrelizumab-ready/output.md",
+      "examples/02-dupilumab-not-ready/input.json",
+      "examples/02-dupilumab-not-ready/output.md",
+      "examples/03-adalimumab-gaps/input.json",
+      "examples/03-adalimumab-gaps/output.md",
+      "payload/SKILL.md",
+      "workflow-card.yaml"
+    ],
+    "found": [],
+    "allowed": [
+      {
+        "file": "examples/01-ocrelizumab-ready/input.json",
+        "line": 3,
+        "kind": "Person's name",
+        "match": "Jor…"
+      },
+      {
+        "file": "examples/01-ocrelizumab-ready/input.json",
+        "line": 4,
+        "kind": "Record or ID number",
+        "match": "NRH…"
+      },
+      {
+        "file": "examples/01-ocrelizumab-ready/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "NRH…"
+      },
+      {
+        "file": "examples/02-dupilumab-not-ready/input.json",
+        "line": 3,
+        "kind": "Person's name",
+        "match": "Sam…"
+      },
+      {
+        "file": "examples/02-dupilumab-not-ready/input.json",
+        "line": 4,
+        "kind": "Record or ID number",
+        "match": "HVH…"
+      },
+      {
+        "file": "examples/02-dupilumab-not-ready/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "HVH…"
+      },
+      {
+        "file": "examples/03-adalimumab-gaps/input.json",
+        "line": 3,
+        "kind": "Person's name",
+        "match": "Ave…"
+      },
+      {
+        "file": "examples/03-adalimumab-gaps/input.json",
+        "line": 4,
+        "kind": "Record or ID number",
+        "match": "CMK…"
+      },
+      {
+        "file": "examples/03-adalimumab-gaps/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "CMK…"
+      }
+    ]
+  },
+  "workflows/claim-denial-decoder": {
+    "root": "workflows/claim-denial-decoder",
+    "files": [
+      "README.md",
+      "examples/01-mri-not-necessary/input.json",
+      "examples/01-mri-not-necessary/output.md",
+      "examples/02-units-coding-error/input.json",
+      "examples/02-units-coding-error/output.md",
+      "examples/03-coverage-lapsed/input.json",
+      "examples/03-coverage-lapsed/output.md",
+      "payload/LICENSE",
+      "payload/SKILL.md",
+      "payload/references/worked-example.md",
+      "workflow-card.yaml"
+    ],
+    "found": [],
+    "allowed": []
+  },
+  "workflows/prior-auth-letter": {
+    "root": "workflows/prior-auth-letter",
+    "files": [
+      "README.md",
+      "examples/01-dupilumab-initial/input.json",
+      "examples/01-dupilumab-initial/output.md",
+      "examples/02-vedolizumab-appeal/input.json",
+      "examples/02-vedolizumab-appeal/output.md",
+      "examples/03-galcanezumab-missing-code/input.json",
+      "examples/03-galcanezumab-missing-code/output.md",
+      "payload/LICENSE",
+      "payload/SKILL.md",
+      "workflow-card.yaml"
+    ],
+    "found": [],
+    "allowed": [
+      {
+        "file": "examples/01-dupilumab-initial/input.json",
+        "line": 5,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "examples/01-dupilumab-initial/input.json",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Jor…"
+      },
+      {
+        "file": "examples/01-dupilumab-initial/output.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Jor…"
+      },
+      {
+        "file": "examples/01-dupilumab-initial/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "NWH…"
+      },
+      {
+        "file": "examples/02-vedolizumab-appeal/input.json",
+        "line": 5,
+        "kind": "Record or ID number",
+        "match": "HVH…"
+      },
+      {
+        "file": "examples/02-vedolizumab-appeal/input.json",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Sam…"
+      },
+      {
+        "file": "examples/02-vedolizumab-appeal/output.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Sam…"
+      },
+      {
+        "file": "examples/02-vedolizumab-appeal/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "HVH…"
+      },
+      {
+        "file": "examples/03-galcanezumab-missing-code/input.json",
+        "line": 5,
+        "kind": "Record or ID number",
+        "match": "LKM…"
+      },
+      {
+        "file": "examples/03-galcanezumab-missing-code/input.json",
+        "line": 6,
+        "kind": "Person's name",
+        "match": "Ril…"
+      },
+      {
+        "file": "examples/03-galcanezumab-missing-code/output.md",
+        "line": 7,
+        "kind": "Person's name",
+        "match": "Ril…"
+      },
+      {
+        "file": "examples/03-galcanezumab-missing-code/output.md",
+        "line": 7,
+        "kind": "Record or ID number",
+        "match": "LKM…"
+      }
+    ]
+  }
+}

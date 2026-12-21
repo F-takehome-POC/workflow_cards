@@ -22,7 +22,7 @@ workflows/prior-auth-letter/
 
 A payload that's a full app with its own tests and deploys can keep its own repo: its card says `payload.repo: https://github.com/...` instead of `payload.path`, and the registry folder holds just the card, README and examples.
 
-**Sharing is live at once.** `publish` saves `workflows/<id>/` straight onto `main` in one commit, with the check results in the commit message, so a new workflow or a change to one is in search, fit checks and the leaderboard right away. Anyone can share a change to an existing workflow, not only whoever shared it first. The gate is the automatic checks (valid card, secret and patient-identifier scan, examples pass), not a person; the commit history is the audit trail, and the library's maintainers look after upkeep afterwards.
+**Sharing is live at once.** `publish` saves `workflows/<id>/` straight onto `main` in one commit, with the check results in the commit message, so a new workflow or a change to one is in search, fit checks and the leaderboard right away. Anyone can share a change to an existing workflow, not only whoever shared it first. The gate is the automatic checks (valid card, secret and personal-information scan, examples pass), not a person; the commit history is the audit trail, and the library's maintainers look after upkeep afterwards.
 
 The payload can be anything. The card is the same shape for all of them, so one tool can find, check and grade any workflow without knowing how it's built. The card format is in [`spec/workflow-card.schema.json`](spec/workflow-card.schema.json), with a fill-in template in [`spec/card-template.yaml`](spec/card-template.yaml).
 
@@ -60,18 +60,34 @@ People talk to it in sharing words: look up, download, share, rate. GitHub is wh
 
 | Tool | What it does |
 |---|---|
-| `start_sharing` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples) and detects the payload type. |
-| `preview_share` | Builds the registry folder, validates the card, scans for secrets and patient identifiers, and runs the three examples as tests. |
+| `start_sharing` | Returns the interview the author's Claude runs (job, fit, inputs, failure modes, output checks, human judgment, three examples), detects the payload type and, given a path, runs the PII scan on it. |
+| `scan_for_pii` | Checks a skill or workflow for personal information on its own, before sharing: what it found with the file, line and how to fix it, plus the made-up details it let through as synthetic. Nothing is saved. See [The PII scan](#the-pii-scan). |
+| `preview_share` | Builds the registry folder, validates the card, scans for secrets and personal information, and runs the three examples as tests. |
 | `share_workflow` | After the author approves the README preview: saves `workflows/<id>/` straight into the registry through the GitHub API, live at once. `backend="local"` is a dry run that writes the folder on disk only. |
+
+## The PII scan
+
+Every workflow coming into the library is scanned for personal information before it can go live. `preview_share` shows the result, `share_workflow` refuses anything that fails it, and `scan_for_pii` runs it on a skill by itself. Rating notes go through the same scan and are dropped if they fail.
+
+**What counts.** A generic definition, after NIST SP 800-122: personal information (PII) is anything that can distinguish or trace one person's identity, alone or combined with other information linked or linkable to them. The scan looks for the direct identifiers in that definition, in two groups:
+
+| Group | What it looks for | What's allowed |
+|---|---|---|
+| Never shared | US Social Security numbers, payment card numbers (Luhn-checked), Medicare numbers (MBI), email addresses, phone numbers, IP addresses | Only reserved test values that can't belong to anyone: 555-0100 to 555-0199, toll-free numbers, `@example.com`, 900-series SSNs, CMS's sample MBI, private and documentation IP ranges |
+| Allowed when marked synthetic | A person's name after a label (`Patient:`, `"patient_name"`, `**Member:**`), date of birth, record and ID numbers (MRN, member, account, policy, claim), street addresses, driver's license and passport numbers | Made-up values in a file that says in its first 5 lines that it's synthetic or fictional, or on a line that says so. Placeholders like `[patient name]` and `Jane Doe` always pass |
+
+Each hit comes back with its file, line, kind, the first three characters only, and how to fix it. What the synthetic rule let through is listed too, so the author confirms it's made up.
+
+**What it doesn't do.** It's a pattern scan in [`workflow_cards/pii.py`](workflow_cards/pii.py) (and its twin [`worker/src/pii.ts`](worker/src/pii.ts), held to the same answers by the tests). It won't catch a name dropped into a sentence with no label, indirect identifiers like a rare diagnosis plus a town, or real details in a file wrongly marked synthetic. The author's yes on the preview is still the last check.
 
 ## Hosted: one link, nothing to install
 
-The same ten tools also run as a remote MCP server on Cloudflare Workers ([`worker/`](worker)). A reviewer adds one URL to Claude as a connector and uses it from Claude on the web, Desktop or Code, with no clone, no Python and nobody's laptop involved. It reads and writes this repo through the GitHub API.
+The same eleven tools also run as a remote MCP server on Cloudflare Workers ([`worker/`](worker)). A reviewer adds one URL to Claude as a connector and uses it from Claude on the web, Desktop or Code, with no clone, no Python and nobody's laptop involved. It reads and writes this repo through the GitHub API.
 
 - **Why TypeScript, not the Python server:** Cloudflare's runtime for Python can't make the Python server's GitHub calls, and the official MCP SDK for TypeScript runs there as is. The port keeps the logic line for line: the tests check that it gives the Python server's answers on both demo cases.
 - **Install, hosted:** the server can't write to the operator's disk, so `install_workflow` returns every file for Claude to save (Claude Code puts a skill in `~/.claude/skills/<id>/`) plus a `download_zip` link to upload as a skill in Claude's settings.
 - **Publish, hosted:** `preview_share` and `share_workflow` take the card and the payload files in the call. Publishing still runs every check, then saves the workflow straight into the library.
-- **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and shared workflows at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold an identifier, contact detail or secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
+- **Guards:** the MCP address contains an access key, and without it every request gets "not found". Logged events stop at 200 a day and shared workflows at 10 a day (both settable in `wrangler.jsonc`); past the limit the tools still answer but nothing is written. Report notes that look like they hold personal information or a secret are dropped before anything is saved, and a publish with one is refused. Fit checks and grading store nothing.
 - **Pages:** `/` explains how to connect, `/leaderboard` shows the live board.
 
 ### Setting it up (once, about 10 minutes)
@@ -92,7 +108,7 @@ Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says wh
 
 ```bash
 cd worker && npm install
-npm test                                              # 23 tests against a fake GitHub, incl. parity with the Python server
+npm test                                              # 35 tests against a fake GitHub, incl. parity with the Python server
 npx tsx test/smoke.ts https://<worker>/mcp/<ACCESS_KEY>   # the whole teammate flow against the live server
 ```
 
@@ -107,7 +123,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 29 tests: demo cases, checks, search, scrubbing, publish PRs, install, feedback and the team usage log (GitHub faked)
+python -m pytest -q                     # 37 tests: demo cases, checks, search, the PII scan, publish, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 
@@ -170,7 +186,7 @@ workflow-cards publish workflows/claim-denial-decoder             # "already has
 
 To see a share go live, change something and publish again, for example a line in `workflows/claim-denial-decoder/workflow-card.yaml`, or a copy of a workflow folder with a new `id`. The command prints the workflow's page, and the change is live for everyone at once.
 
-Before anything goes up, the card is validated, the files are scanned for secrets and patient identifiers, and the three examples must pass the card's own checks. Publishing changes only that workflow's folder; files dropped from it are removed in the same commit.
+Before anything goes up, the card is validated, the files are scanned for secrets and personal information, and the three examples must pass the card's own checks. Publishing changes only that workflow's folder; files dropped from it are removed in the same commit.
 
 In a chat, the author's Claude does the same thing through `start_sharing`, `preview_share` and `share_workflow`, and the dry run is `share_workflow` with `backend="local"`.
 
@@ -200,7 +216,7 @@ Stars and views don't count. The counts live in [`usage/`](usage), one small fil
 
 ## What's real and what's stubbed
 
-**Works end to end:** the card spec, all ten tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and identifier scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `share_workflow` tool save the workflow straight into the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
+**Works end to end:** the card spec, all eleven tools over stdio and as a hosted remote server, installing without git, Claude's and the operator's feedback, input/fit/output checks, examples-as-tests, secret and PII scan, search, usage logging, leaderboard, and publishing: `workflow-cards publish` and the `share_workflow` tool save the workflow straight into the registry through the GitHub API with the org's token, or build the folder on disk as a dry run.
 
 **Stubbed or simplified:**
 - The registry is this repo's `workflows/` folder, not a service. With a token set up, the server reads cards from `main` on GitHub, so a shared workflow shows up in search without a `git pull`; its payload and examples still need one. Usage is shared through GitHub (`usage/`), so the leaderboard is team-wide wherever the org token is set up; with no token (dry runs, tests) it falls back to `registry/usage.jsonl` on that machine. Fit checks and grading stay in the local log, since they're the operator's working steps.
