@@ -14,6 +14,7 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = join(HERE, "..", "..");
 const parity = JSON.parse(readFileSync(join(HERE, "fixtures", "parity.json"), "utf8"));
 const piiParity = JSON.parse(readFileSync(join(HERE, "fixtures", "pii_parity.json"), "utf8"));
+const skillsParity = JSON.parse(readFileSync(join(HERE, "fixtures", "skills_parity.json"), "utf8"));
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const KEY = "test-key-123";
 
@@ -235,6 +236,25 @@ describe("the Worker over HTTP", () => {
     expect(JSON.parse(call.result.content[0].text)[0].id).toBe("prior-auth-letter");
     const lb: any = await (await rpc("tools/call", { name: "leaderboard", arguments: {} })).json();
     expect(JSON.parse(lb.result.content[0].text).page).toBe("https://wc.example.workers.dev/leaderboard");
+  });
+
+  it("serves the library's Claude skills exactly as the Python server does", async () => {
+    const list: any = await (await rpc("skills/list")).json();
+    expect(list.result.skills).toEqual(skillsParity);
+    const uri = "skill://prior-authorization-letter/SKILL.md";
+    const got: any = await (await rpc("skills/get", { uri })).json();
+    expect(got.result.skill.uri).toBe(uri);
+    const res: any = await (await rpc("resources/read", { uri })).json();
+    const text = res.result.contents[0].text;
+    expect(text).toBe(read("workflows/prior-auth-letter/payload/SKILL.md"));
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect(got.result.skill.resources.find((r: any) => r.uri === uri).digest).toBe(`sha256:${digest}`);
+    const card: any = await (await rpc("resources/read", { uri: "skill://prior-authorization-letter/workflow-card/workflow-card.yaml" })).json();
+    expect(card.result.contents[0].text).toContain("id: prior-auth-letter");
+    const missing: any = await (await rpc("skills/get", { uri: "skill://nope/SKILL.md" })).json();
+    expect(missing.error.code).toBe(-32602);
+    const init: any = await (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).json();
+    expect(init.result.capabilities.extensions).toHaveProperty(["io.modelcontextprotocol/skills"]);
   });
 
   it("talks about sharing, not GitHub, in everything people see", async () => {

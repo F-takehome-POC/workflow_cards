@@ -1,0 +1,179 @@
+[
+  {
+    "uri": "skill://benefits-verification-summary/SKILL.md",
+    "frontmatter": {
+      "name": "benefits-verification-summary",
+      "description": "Turn a specialty-drug benefits verification (BV) - payer call notes, a portal readout, or both - into a short, one-screen summary for the prescriber's office: a status line on whether coverage is confirmed for the planned start date, then one table of what the payer said (benefit, prior authorization, specialty pharmacy or site of care, cost share), each fact tagged with its source. Use when asked to write up a BV, summarize a benefits check or benefits investigation, or send BV results to the clinic. Flags calls with no reference number, plan dates that end or reset near the start date, and sources that disagree, instead of guessing."
+    },
+    "resources": [
+      {
+        "uri": "skill://benefits-verification-summary/SKILL.md",
+        "digest": "sha256:bc821c841a2b17d3354bf999c253dc3c9e3d1c16b0ca43bf4294d71c216f4940",
+        "size": 8731
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/README.md",
+        "digest": "sha256:83eb987b0c3aef756a7cf03cfb594ab1106076922d005824c2afb42f3d25d771",
+        "size": 7693
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/01-ocrelizumab-ready/input.json",
+        "digest": "sha256:a05a1bcf1c4cece95b83f36037a04a85030d07a4aab86ceed32c1cdcb166d2c0",
+        "size": 1335
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/01-ocrelizumab-ready/output.md",
+        "digest": "sha256:93a41ed1a8201305c0305e33330932a3835581a0db96369157a44e882247c03e",
+        "size": 1630
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/02-dupilumab-not-ready/input.json",
+        "digest": "sha256:1b44a4a83ccfd5b1259c9756a9cb018712f25657ec59465c0dc93b6cd8861444",
+        "size": 1382
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/02-dupilumab-not-ready/output.md",
+        "digest": "sha256:1882bb26e2f5c2a1d49cbbf2b3dd43e804e573d44a3fd2b21e353ac059abec83",
+        "size": 1975
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/03-adalimumab-gaps/input.json",
+        "digest": "sha256:d13aa492fd2fb92786b680dcf322b0aab2423a8890fff9caed0623aa7725b788",
+        "size": 1256
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/examples/03-adalimumab-gaps/output.md",
+        "digest": "sha256:d101cd6259fa9f56dbea48599e663e9051f43585cdcd602d22e821e0c924f1e3",
+        "size": 1676
+      },
+      {
+        "uri": "skill://benefits-verification-summary/workflow-card/workflow-card.yaml",
+        "digest": "sha256:f897352fd85c108ac096876be7a9bccefbbef2d57819cebab5e8381c88d104e5",
+        "size": 9979
+      }
+    ]
+  },
+  {
+    "uri": "skill://claim-denial-decoder/SKILL.md",
+    "frontmatter": {
+      "name": "claim-denial-decoder",
+      "description": "Decode an insurance claim denial letter — what the cited reason actually means, whether it's commonly overturnable, and the appeal letter that answers it point by point. Use when someone asks 'my insurance claim was denied what do I do', 'decode this denial letter', 'can I appeal this denial', or 'write my insurance appeal'. Produces the denial decode with overturn-likelihood framing, the evidence checklist, the point-by-point appeal letter, and the escalation ladder past the insurer."
+    },
+    "resources": [
+      {
+        "uri": "skill://claim-denial-decoder/LICENSE",
+        "digest": "sha256:18a87eaf5c6017a3ffc7a3c4927627d530cc1541406cb3e705576a1b8c47c6bd",
+        "size": 1071
+      },
+      {
+        "uri": "skill://claim-denial-decoder/SKILL.md",
+        "digest": "sha256:60f84db9dca7f4c51c84506c3f5aae47e6b2ce2f6b22c387a5ff374b61b85af1",
+        "size": 6493
+      },
+      {
+        "uri": "skill://claim-denial-decoder/references/worked-example.md",
+        "digest": "sha256:57c3aa6ae61e35b612e2ad2c61206c9a983281ef6d76480913126ebe6247db8c",
+        "size": 5418
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/README.md",
+        "digest": "sha256:b23433946818e98683a41db31204fc70e2d514402916041cddb3ec46d2c966ce",
+        "size": 5275
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/01-mri-not-necessary/input.json",
+        "digest": "sha256:c78ebd46f8ee91d151aa3476943d15ac31895ff58faf8056a6cc10c8d873bc0a",
+        "size": 689
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/01-mri-not-necessary/output.md",
+        "digest": "sha256:0f730768c960c7141079f10b0b65b7a6896944f55fc608f9824a4ff70342b1e4",
+        "size": 3277
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/02-units-coding-error/input.json",
+        "digest": "sha256:fb8ceb35a8a0e3e61948b852fad3ee6981c081aa63d131fd58db41acf300a704",
+        "size": 663
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/02-units-coding-error/output.md",
+        "digest": "sha256:568273325f92f26be1c354ec4da6f10d87e98db09538f4efa76934ca71542606",
+        "size": 2088
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/03-coverage-lapsed/input.json",
+        "digest": "sha256:9804af5470a7138cc48adc8bb88dad9e907899342d6b033eb580bd53305f82bd",
+        "size": 582
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/examples/03-coverage-lapsed/output.md",
+        "digest": "sha256:c918c318ff003826a78de39dca342b2b000c3d3c959b86718e3a3e954cb6f11a",
+        "size": 1935
+      },
+      {
+        "uri": "skill://claim-denial-decoder/workflow-card/workflow-card.yaml",
+        "digest": "sha256:5e8cc008031bb6866f858dc313a476bc77338e0705369f3bd52f20018c7d91e7",
+        "size": 6367
+      }
+    ]
+  },
+  {
+    "uri": "skill://prior-authorization-letter/SKILL.md",
+    "frontmatter": {
+      "name": "prior-authorization-letter",
+      "description": "Write a persuasive prior-authorization / medical-necessity letter to an insurer. Use when asked to write a prior authorization letter, a letter of medical necessity, or to appeal a denied treatment/medication/procedure. Produces a structured letter — patient and request, clinical justification tied to guidelines, treatments tried, and the specific approval asked for — ready for clinician review and signature."
+    },
+    "resources": [
+      {
+        "uri": "skill://prior-authorization-letter/LICENSE",
+        "digest": "sha256:18a87eaf5c6017a3ffc7a3c4927627d530cc1541406cb3e705576a1b8c47c6bd",
+        "size": 1071
+      },
+      {
+        "uri": "skill://prior-authorization-letter/SKILL.md",
+        "digest": "sha256:2df5488fcbc682e4c5585e81860fef3f31e104835214e9784e901b028629b3b1",
+        "size": 4779
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/README.md",
+        "digest": "sha256:b86469f29d75c99a1156030e8ce3862695a5b48dc493409bf2fa8145dbb1b117",
+        "size": 8120
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/01-dupilumab-initial/input.json",
+        "digest": "sha256:cf1a3e9b5635db568fd15429749f0fa404b994c43bb9963a5993acdc65a328dc",
+        "size": 1276
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/01-dupilumab-initial/output.md",
+        "digest": "sha256:3248f8075248271deead6eea5450a3ce424812ddcc29d8287232bcb835e1f4c6",
+        "size": 1950
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/02-vedolizumab-appeal/input.json",
+        "digest": "sha256:d5a55945b84418a3421419fa7122232eda7f8ca444e2a783f3c2ed5f8083b23a",
+        "size": 1303
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/02-vedolizumab-appeal/output.md",
+        "digest": "sha256:930955acdefcb5bfdff0fda33e2d1fd3a52036546898f775406256a98c050ad3",
+        "size": 2364
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/03-galcanezumab-missing-code/input.json",
+        "digest": "sha256:f4f0ab087b7b9633fbc9e51a213dcf2b44ed34c2618688eaa800446d088a619c",
+        "size": 791
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/examples/03-galcanezumab-missing-code/output.md",
+        "digest": "sha256:af3ccc7a5d31c088a17cceb4deae32b27ad88d6089294ee010f82bc8c19d1e05",
+        "size": 1731
+      },
+      {
+        "uri": "skill://prior-authorization-letter/workflow-card/workflow-card.yaml",
+        "digest": "sha256:5388f0a09f3294bfde657b8f3721e118c270c9357e77b63465dbec6045861f31",
+        "size": 11539
+      }
+    ]
+  }
+]

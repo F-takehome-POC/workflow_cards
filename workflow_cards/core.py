@@ -866,6 +866,44 @@ def _layout(card: dict, files: dict[str, bytes]) -> tuple[str, dict[str, bytes]]
     return "claude-skill", out
 
 
+SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_skills_cache: dict = {"at": 0.0, "files": None}
+
+
+def skill_name(skill_md: bytes) -> str | None:
+    """The `name` in a SKILL.md's frontmatter, if it's a valid skill name."""
+    m = re.match(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?$", skill_md.decode("utf-8", errors="ignore"), re.S | re.M)
+    try:
+        name = (yaml.safe_load(m.group(1)) or {}).get("name") if m else None
+    except yaml.YAMLError:
+        return None
+    return name if isinstance(name, str) and len(name) <= 64 and SKILL_NAME.match(name) else None
+
+
+def skill_files() -> dict[str, bytes]:
+    """Every library workflow that is a Claude skill, laid out as install_workflow installs it, keyed
+    `<skill name>/<path>`, for serving as skills over MCP. Apps, scripts and other payloads aren't skills, so they
+    stay downloads (install_workflow) or code in their own project. Cached for 60 seconds."""
+    import time
+    if _skills_cache["files"] is not None and time.time() - _skills_cache["at"] < 60:
+        return _skills_cache["files"]
+    out: dict[str, bytes] = {}
+    for wid, card in sorted(all_cards().items()):
+        p = card.get("payload", {})
+        if card.get("status") == "retired" or p.get("type") != "claude-skill" or not p.get("path"):
+            continue
+        try:
+            kind, laid = _layout(card, workflow_files(wid)[0])
+        except KeyError:
+            continue
+        name = skill_name(laid.get("SKILL.md", b"")) if kind == "claude-skill" else None
+        if not name or any(k.startswith(name + "/") for k in out):
+            continue
+        out.update({f"{name}/{rel}": c for rel, c in laid.items()})
+    _skills_cache.update(at=time.time(), files=out)
+    return out
+
+
 def install(wid: str, return_files: bool = False) -> dict:
     """Put a workflow where the operator's Claude can use it, straight from the registry: no clone, no git.
 

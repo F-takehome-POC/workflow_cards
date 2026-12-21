@@ -37,11 +37,46 @@ export type Settings = {
 // Per-isolate caches. A Worker isolate lives for a while between requests, so most calls skip a GitHub read.
 const treeCache = { at: 0, tree: null as Record<string, string> | null };
 const cardBySha = new Map<string, Card>();
+const blobBySha = new Map<string, Uint8Array>(); // blobs never change, so a sha is a safe key
+const skillsCache = { tree: null as Record<string, string> | null, skills: null as Skill[] | null, files: null as FileMap | null };
 
 export class ToolError extends Error {}
 
 /** For tests: forget the cached tree and cards. */
-export function resetCaches(): void { treeCache.tree = null; treeCache.at = 0; cardBySha.clear(); }
+export function resetCaches(): void {
+  treeCache.tree = null; treeCache.at = 0; cardBySha.clear(); blobBySha.clear();
+  skillsCache.tree = null; skillsCache.skills = null; skillsCache.files = null;
+}
+
+/** A skill served over MCP (the io.modelcontextprotocol/skills extension): its SKILL.md URI, frontmatter and files. */
+export type Skill = { uri: string; frontmatter: Record<string, Json>; resources: { uri: string; digest: string; size: number }[] };
+
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** The SKILL.md frontmatter, if it parses and its name is a valid skill name. */
+export function skillFrontmatter(md: Uint8Array): Record<string, Json> | null {
+  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?$/m.exec(dec.decode(md));
+  if (!m || m.index !== 0) return null;
+  try {
+    const fm = parseYaml(m[1]);
+    return C.isObj(fm) && typeof fm.name === "string" && fm.name.length <= 64 && SKILL_NAME.test(fm.name) ? fm : null;
+  } catch { return null; }
+}
+
+/** skill:// URI for a path, escaped the way the MCP Python SDK does it. */
+export function skillUri(path: string): string {
+  const q = (x: string, safe: string) => [...enc.encode(x)].map((b) => {
+    const ch = String.fromCharCode(b);
+    return /[A-Za-z0-9_.~-]/.test(ch) || safe.includes(ch) ? ch : "%" + b.toString(16).toUpperCase().padStart(2, "0");
+  }).join("");
+  const i = path.indexOf("/");
+  return "skill://" + q(path.slice(0, i), "!$&'()*+,;=") + "/" + q(path.slice(i + 1), "/!$&'()*+,;=:@");
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return "sha256:" + [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export class Registry {
   constructor(private s: Settings) {}
@@ -248,8 +283,44 @@ export class Registry {
     const out: FileMap = {};
     const entries = Object.entries(await this.tree()).filter(([p]) => p.startsWith(prefix));
     if (!entries.length) throw new ToolError(`No files for workflow '${wid}'.`);
-    for (const [path, sha] of entries) out[path.slice(prefix.length)] = await this.s.gh.readBlobBytes(this.s.owner, this.s.repo, sha);
+    for (const [path, sha] of entries) {
+      let blob = blobBySha.get(sha);
+      if (!blob) { blob = await this.s.gh.readBlobBytes(this.s.owner, this.s.repo, sha); blobBySha.set(sha, blob); }
+      out[path.slice(prefix.length)] = blob;
+    }
     return out;
+  }
+
+  // ============================================================ skills over MCP
+
+  /** Every library workflow that is a Claude skill, laid out as install_workflow installs it, keyed
+   *  `<skill name>/<path>`. Apps, scripts and other payloads aren't skills: they stay downloads or code in their own
+   *  project. Rebuilt only when the library changes. */
+  async skillFiles(): Promise<{ skills: Skill[]; files: FileMap }> {
+    const tree = await this.tree();
+    if (skillsCache.tree === tree && skillsCache.skills && skillsCache.files) return { skills: skillsCache.skills, files: skillsCache.files };
+    const files: FileMap = {};
+    const skills: Skill[] = [];
+    for (const [wid, card] of Object.entries(await this.allCards()).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const p = card.payload ?? {};
+      if (card.status === "retired" || p.type !== "claude-skill" || !p.path) continue;
+      let laid: FileMap;
+      try {
+        const [kind, out] = layout(card, await this.workflowFiles(wid));
+        if (kind !== "claude-skill") continue;
+        laid = out;
+      } catch (e) { if (e instanceof ToolError) continue; throw e; }
+      const fm = skillFrontmatter(laid["SKILL.md"]);
+      if (!fm || skills.some((sk) => sk.frontmatter.name === fm.name)) continue;
+      const paths = Object.keys(laid).map((rel) => `${fm.name}/${rel}`).sort();
+      for (const rel of Object.keys(laid)) files[`${fm.name}/${rel}`] = laid[rel];
+      skills.push({
+        uri: skillUri(`${fm.name}/SKILL.md`), frontmatter: fm,
+        resources: await Promise.all(paths.map(async (path) => ({ uri: skillUri(path), digest: await sha256(files[path]), size: files[path].length }))),
+      });
+    }
+    Object.assign(skillsCache, { tree, skills, files });
+    return { skills, files };
   }
 
   async installFiles(wid: string): Promise<{ card: Card; kind: string; files: FileMap }> {

@@ -38,3 +38,12 @@ for root in sorted([*pathlib.Path("workflows").iterdir(), pathlib.Path("demo")])
     scans[str(root)] = {"root": str(root), "files": sorted(texts), "found": found, "allowed": allowed}
 pathlib.Path("worker/test/fixtures/pii_parity.json").write_text(json.dumps(scans, indent=2, ensure_ascii=False) + "\n")
 print({k: (len(v["found"]), len(v["allowed"])) for k, v in scans.items()})
+
+# Skills over MCP: what the Python server's skills/list returns for the library in this checkout.
+from mcp.extensions.skills.catalog import SkillCatalog
+core.usage_store = lambda: None  # read this checkout, the same files the Worker's tests seed their fake GitHub with
+core._skills_cache["files"] = None
+catalog = SkillCatalog(core.skill_files())
+skills = [s.model_dump(by_alias=True, exclude_none=True, mode="json") for s in catalog.skills.values()]
+pathlib.Path("worker/test/fixtures/skills_parity.json").write_text(json.dumps(skills, indent=2, ensure_ascii=False) + "\n")
+print("skills:", [s["uri"] for s in skills])
