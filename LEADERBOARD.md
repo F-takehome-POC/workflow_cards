@@ -6,7 +6,7 @@ Two rankings side by side. Most pulled counts installs plus card reads. Best fee
 
 | # | Workflow | Installs | Card reads | Pulls |
 |---|---|---|---|---|
-| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 6 | 4 | 10 |
+| 1 | [Prior authorization letter for a specialty drug](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/prior-auth-letter) | 6 | 5 | 11 |
 | 2 | [Benefits verification summary for the prescriber's office](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/benefits-verification-summary) | 0 | 0 | 0 |
 | 3 | [Claim denial decoder and appeal](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder) | 0 | 0 | 0 |
 
@@ -18,4 +18,4 @@ Two rankings side by side. Most pulled counts installs plus card reads. Best fee
 | 2 | [Benefits verification summary for the prescriber's office](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/benefits-verification-summary) | 0 | 0 | 0 | 0 / 0 / 0 | 0 |
 | 3 | [Claim denial decoder and appeal](https://github.com/F-takehome-POC/workflow_cards/tree/main/workflows/claim-denial-decoder) | 0 | 0 | 0 | 0 / 0 / 0 | 0 |
 
-_Generated 2026-12-21T15:38:24Z from the usage/ folder, one file per event._
+_Generated 2026-12-21T15:38:30Z from the usage/ folder, one file per event._
