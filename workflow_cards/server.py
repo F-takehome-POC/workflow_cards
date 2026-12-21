@@ -57,10 +57,21 @@ try:  # mcp 2.x: serve the library's Claude skills over MCP (the io.modelcontext
     logging.getLogger("mcp.extensions.skills.catalog").setLevel(logging.ERROR)
     _catalog: dict = {"files": None, "catalog": None}
 
+    def build_skill_catalog(files: dict[str, bytes], owners: dict[str, dict]) -> SkillCatalog:
+        """The library's skills, each tagged in _meta with the workflow it comes from, its status and a version
+        fingerprint, so anyone can tell which version Claude loaded. The Worker tags them the same way."""
+        catalog = SkillCatalog(files)
+        catalog.skills = {uri: skill.model_copy(update={"meta": {
+            "workflow-cards/workflow": owners[skill.name]["workflow"],
+            "workflow-cards/status": owners[skill.name]["status"],
+            "workflow-cards/version": core.skill_version([(r.uri, r.digest) for r in skill.resources]),
+        }}) for uri, skill in catalog.skills.items()}
+        return catalog
+
     async def _skill_catalog(ctx: Any) -> SkillCatalog:
         files = core.skill_files()
         if _catalog["files"] is not files:
-            _catalog.update(files=files, catalog=SkillCatalog(files))
+            _catalog.update(files=files, catalog=build_skill_catalog(files, core.skill_owners()))
         return _catalog["catalog"]
 
     _extensions: dict = {"extensions": [Skills(get_catalog=_skill_catalog)]}

@@ -58,6 +58,8 @@ People talk to it in sharing words: look up, download, share, rate. GitHub is wh
 
 **Skills that come with the connector.** Every workflow whose payload is a Claude skill is also served as a skill over MCP (the `io.modelcontextprotocol/skills` extension, generally available in Claude since December 2026). Connecting the server is enough: Claude sees each skill's name and description, loads it when a task fits, and always gets the current version, with the card and examples beside it under `workflow-card/`, laid out exactly as `install_workflow` installs it. Not every workflow can be a skill: an app, a codebase or a script with its own dependencies stays a download (`install_workflow`) or code in its own project (`payload.repo`), and its card still drives `check_case` and `grade_output`. Claude Pro, Max and Ultra load connector skills by default; Team and Enterprise need an admin to turn them on until January 21, 2027.
 
+**Keeping skills current.** Skills are read straight from `main`, so a shared change reaches the hosted server within about 20 seconds, with no redeploy (the local server: about two minutes, and only with a GitHub token; otherwise `git pull`). All of a skill's files come from one snapshot. The skills list tells clients to re-check after 20 seconds (`ttlMs`), and each skill carries a version tag in `_meta` (`workflow-cards/version`, a fingerprint of its files, plus its workflow and status), so you can tell which version Claude loaded. A conversation keeps the skill it already loaded, so start a new chat to pick up a change. A copy saved with `install_workflow` is frozen, and the tool says so.
+
 **Author side**
 
 | Tool | What it does |
@@ -110,7 +112,7 @@ Open `https://workflow-cards.<your-subdomain>.workers.dev/` to check: it says wh
 
 ```bash
 cd worker && npm install
-npm test                                              # 36 tests against a fake GitHub, incl. parity with the Python server
+npm test                                              # 37 tests against a fake GitHub, incl. parity with the Python server
 npx tsx test/smoke.ts https://<worker>/mcp/<ACCESS_KEY>   # the whole teammate flow against the live server
 ```
 
@@ -125,7 +127,7 @@ git clone https://github.com/F-takehome-POC/workflow_cards && cd workflow_cards 
 python3 -m venv .venv && . .venv/bin/activate
 pip install -U pip                      # older pip can't do the editable install below
 pip install -e ".[mcp,dev]"
-python -m pytest -q                     # 40 tests: demo cases, checks, search, the PII scan, skills over MCP, publish, install, feedback and the team usage log (GitHub faked)
+python -m pytest -q                     # 42 tests: demo cases, checks, search, the PII scan, skills over MCP, publish, install, feedback and the team usage log (GitHub faked)
 python demo/run_demo.py                 # replays both demo runs through the MCP server (scratch registry)
 ```
 

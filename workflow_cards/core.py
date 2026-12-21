@@ -867,7 +867,7 @@ def _layout(card: dict, files: dict[str, bytes]) -> tuple[str, dict[str, bytes]]
 
 
 SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_skills_cache: dict = {"at": 0.0, "files": None}
+_skills_cache: dict = {"at": 0.0, "files": None, "owners": {}}
 
 
 def skill_name(skill_md: bytes) -> str | None:
@@ -888,6 +888,7 @@ def skill_files() -> dict[str, bytes]:
     if _skills_cache["files"] is not None and time.time() - _skills_cache["at"] < 60:
         return _skills_cache["files"]
     out: dict[str, bytes] = {}
+    owners: dict[str, dict] = {}
     for wid, card in sorted(all_cards().items()):
         p = card.get("payload", {})
         if card.get("status") == "retired" or p.get("type") != "claude-skill" or not p.get("path"):
@@ -900,8 +901,27 @@ def skill_files() -> dict[str, bytes]:
         if not name or any(k.startswith(name + "/") for k in out):
             continue
         out.update({f"{name}/{rel}": c for rel, c in laid.items()})
-    _skills_cache.update(at=time.time(), files=out)
+        owners[name] = {"workflow": wid, "status": card.get("status", "draft")}
+    _skills_cache.update(at=time.time(), files=out, owners=owners)
     return out
+
+
+def skill_owners() -> dict[str, dict]:
+    """For each skill skill_files() serves: the workflow it comes from and that workflow's status."""
+    skill_files()
+    return _skills_cache["owners"]
+
+
+def skill_version(resources: list[tuple[str, str]]) -> str:
+    """A short fingerprint of a served skill: it changes exactly when any of its files does.
+    resources: (uri, "sha256:...") for every file."""
+    import hashlib
+    return hashlib.sha256("\n".join(f"{u} {d}" for u, d in sorted(resources)).encode()).hexdigest()[:12]
+
+
+FROZEN_COPY = ("The workflow-cards connector already serves this workflow as a skill, always the latest version. "
+               "A copy saved on this computer is frozen: it won't change when the library does. Run install_workflow "
+               "again to update it, or skip installing and use the connector's skill.")
 
 
 def install(wid: str, return_files: bool = False) -> dict:
@@ -922,6 +942,7 @@ def install(wid: str, return_files: bool = False) -> dict:
     files, source = workflow_files(wid)
     kind, laid = _layout(card, files)
     base = {"workflow": wid, "name": card["name"], "kind": kind, "source": source, "how_to_run": p["how_to_run"],
+            **({"frozen_copy": FROZEN_COPY} if kind == "claude-skill" else {}),
             "next": "Before each use: get_workflow and check_case. After: grade_output, then rate_workflow, "
                     "and offer the operator the feedback question it gives you."}
     if return_files:

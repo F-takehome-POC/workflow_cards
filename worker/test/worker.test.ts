@@ -147,6 +147,17 @@ describe("author side", () => {
     expect(s.result.readme_preview).toContain("## Use it when");
   });
 
+  it("a skill's version tag changes when one of its files does, and installing one warns the copy is frozen", async () => {
+    const before = (await reg().skillFiles()).skills.find((x) => x.uri.includes("claim-denial-decoder"))!._meta["workflow-cards/version"];
+    const { card, files } = workflowAsFiles("claim-denial-decoder");
+    expect((await reg().publish(tweak(card, "Now versioned."), files)).ok).toBe(true);
+    resetCaches();
+    const after = (await reg().skillFiles()).skills.find((x) => x.uri.includes("claim-denial-decoder"))!._meta["workflow-cards/version"];
+    expect(after).not.toBe(before);
+    const inst = await reg().install("prior-auth-letter", false);
+    expect(inst.frozen_copy).toContain("frozen");
+  });
+
   it("a share saves straight onto main and is live at once, with no branch or pull request", async () => {
     const { card, files } = workflowAsFiles("prior-auth-letter");
     const changed = tweak(card, "Now hosted.");
@@ -240,7 +251,8 @@ describe("the Worker over HTTP", () => {
 
   it("serves the library's Claude skills exactly as the Python server does", async () => {
     const list: any = await (await rpc("skills/list")).json();
-    expect(list.result.skills).toEqual(skillsParity);
+    expect(list.result.skills).toEqual(skillsParity); // incl. each skill's workflow, status and version tag
+    expect(list.result).toMatchObject({ ttlMs: 20000, cacheScope: "private" });
     const uri = "skill://prior-authorization-letter/SKILL.md";
     const got: any = await (await rpc("skills/get", { uri })).json();
     expect(got.result.skill.uri).toBe(uri);

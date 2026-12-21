@@ -38,18 +38,34 @@ export type Settings = {
 const treeCache = { at: 0, tree: null as Record<string, string> | null };
 const cardBySha = new Map<string, Card>();
 const blobBySha = new Map<string, Uint8Array>(); // blobs never change, so a sha is a safe key
-const skillsCache = { tree: null as Record<string, string> | null, skills: null as Skill[] | null, files: null as FileMap | null };
+const skillsCache = { key: "", skills: null as Skill[] | null, files: null as FileMap | null };
 
 export class ToolError extends Error {}
 
 /** For tests: forget the cached tree and cards. */
 export function resetCaches(): void {
   treeCache.tree = null; treeCache.at = 0; cardBySha.clear(); blobBySha.clear();
-  skillsCache.tree = null; skillsCache.skills = null; skillsCache.files = null;
+  skillsCache.key = ""; skillsCache.skills = null; skillsCache.files = null;
 }
 
 /** A skill served over MCP (the io.modelcontextprotocol/skills extension): its SKILL.md URI, frontmatter and files. */
-export type Skill = { uri: string; frontmatter: Record<string, Json>; resources: { uri: string; digest: string; size: number }[] };
+export type Skill = {
+  uri: string; frontmatter: Record<string, Json>; resources: { uri: string; digest: string; size: number }[];
+  _meta: Record<string, string>;
+};
+
+/** How long a client may keep the skills list: the library listing is re-read at most every 20 seconds. */
+export const SKILLS_TTL_MS = 20_000;
+
+/** A short fingerprint of a served skill: it changes exactly when any of its files does (same as the Python server). */
+export async function skillVersion(resources: { uri: string; digest: string }[]): Promise<string> {
+  const lines = [...resources].sort((a, b) => (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0)).map((r) => `${r.uri} ${r.digest}`);
+  return (await sha256(enc.encode(lines.join("\n")))).slice("sha256:".length, "sha256:".length + 12);
+}
+
+export const FROZEN_COPY = "The workflow-cards connector already serves this workflow as a skill, always the latest version. " +
+  "A copy saved on this computer is frozen: it won't change when the library does. Run install_workflow " +
+  "again to update it, or skip installing and use the connector's skill.";
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -298,7 +314,8 @@ export class Registry {
    *  project. Rebuilt only when the library changes. */
   async skillFiles(): Promise<{ skills: Skill[]; files: FileMap }> {
     const tree = await this.tree();
-    if (skillsCache.tree === tree && skillsCache.skills && skillsCache.files) return { skills: skillsCache.skills, files: skillsCache.files };
+    const key = Object.entries(tree).filter(([path]) => path.startsWith(WORKFLOWS_DIR)).map(([path, sha]) => `${path}@${sha}`).sort().join("\n");
+    if (skillsCache.key === key && skillsCache.skills && skillsCache.files) return { skills: skillsCache.skills, files: skillsCache.files };
     const files: FileMap = {};
     const skills: Skill[] = [];
     for (const [wid, card] of Object.entries(await this.allCards()).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -314,12 +331,13 @@ export class Registry {
       if (!fm || skills.some((sk) => sk.frontmatter.name === fm.name)) continue;
       const paths = Object.keys(laid).map((rel) => `${fm.name}/${rel}`).sort();
       for (const rel of Object.keys(laid)) files[`${fm.name}/${rel}`] = laid[rel];
+      const resources = await Promise.all(paths.map(async (path) => ({ uri: skillUri(path), digest: await sha256(files[path]), size: files[path].length })));
       skills.push({
-        uri: skillUri(`${fm.name}/SKILL.md`), frontmatter: fm,
-        resources: await Promise.all(paths.map(async (path) => ({ uri: skillUri(path), digest: await sha256(files[path]), size: files[path].length }))),
+        uri: skillUri(`${fm.name}/SKILL.md`), frontmatter: fm, resources,
+        _meta: { "workflow-cards/workflow": wid, "workflow-cards/status": card.status ?? "draft", "workflow-cards/version": await skillVersion(resources) },
       });
     }
-    Object.assign(skillsCache, { tree, skills, files });
+    Object.assign(skillsCache, { key, skills, files });
     return { skills, files };
   }
 
@@ -347,6 +365,7 @@ export class Registry {
     return {
       ok: true, workflow: wid, name: card.name, kind, source: "the team's library",
       how_to_run: card.payload.how_to_run,
+      ...(kind === "claude-skill" ? { frozen_copy: FROZEN_COPY } : {}),
       download_zip: this.downloadUrl(wid),
       ...(includeFiles ? { files: out } : { file_count: Object.keys(files).length }),
       save_it: kind === "claude-skill"

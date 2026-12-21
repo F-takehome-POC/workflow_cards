@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mc
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker-provider.js";
 import { z } from "zod";
-import { Registry, Skill, ToolError } from "./registry";
+import { Registry, Skill, SKILLS_TTL_MS, ToolError } from "./registry";
 import { GitHubError } from "./github";
 
 export const INSTRUCTIONS = `Workflow cards is the team's shared library of AI workflows: Claude skills, prompts, scripts, even whole apps.
@@ -79,11 +79,13 @@ const GetSkill = z.object({ method: z.literal("skills/get"), params: z.object({ 
 const MIME: Record<string, string> = { md: "text/markdown", yaml: "application/yaml", yml: "application/yaml", json: "application/json", txt: "text/plain" };
 
 function serveSkills(mcp: McpServer, reg: Registry): void {
-  mcp.server.setRequestHandler(ListSkills, async () => ({ skills: (await reg.skillFiles()).skills }));
+  // ttlMs/cacheScope (SEP-2549): clients re-check after the server's own 20-second cache, and never share the list.
+  const fresh = { ttlMs: SKILLS_TTL_MS, cacheScope: "private" };
+  mcp.server.setRequestHandler(ListSkills, async () => ({ skills: (await reg.skillFiles()).skills, ...fresh }));
   mcp.server.setRequestHandler(GetSkill, async (req) => {
     const skill = (await reg.skillFiles()).skills.find((s) => s.uri === req.params.uri);
     if (!skill) throw new McpError(ErrorCode.InvalidParams, `Unknown skill: ${req.params.uri}`, { uri: req.params.uri });
-    return { skill };
+    return { skill, ...fresh };
   });
   const describe = (skills: Skill[], uri: string) => {
     const skill = skills.find((s) => s.uri === uri);

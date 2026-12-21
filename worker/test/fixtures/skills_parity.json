@@ -51,7 +51,12 @@
         "digest": "sha256:f897352fd85c108ac096876be7a9bccefbbef2d57819cebab5e8381c88d104e5",
         "size": 9979
       }
-    ]
+    ],
+    "_meta": {
+      "workflow-cards/workflow": "benefits-verification-summary",
+      "workflow-cards/status": "pilot",
+      "workflow-cards/version": "abf4fef34bd3"
+    }
   },
   {
     "uri": "skill://claim-denial-decoder/SKILL.md",
@@ -115,7 +120,12 @@
         "digest": "sha256:5e8cc008031bb6866f858dc313a476bc77338e0705369f3bd52f20018c7d91e7",
         "size": 6367
       }
-    ]
+    ],
+    "_meta": {
+      "workflow-cards/workflow": "claim-denial-decoder",
+      "workflow-cards/status": "draft",
+      "workflow-cards/version": "df4869d0ba79"
+    }
   },
   {
     "uri": "skill://prior-authorization-letter/SKILL.md",
@@ -174,6 +184,11 @@
         "digest": "sha256:5388f0a09f3294bfde657b8f3721e118c270c9357e77b63465dbec6045861f31",
         "size": 11539
       }
-    ]
+    ],
+    "_meta": {
+      "workflow-cards/workflow": "prior-auth-letter",
+      "workflow-cards/status": "pilot",
+      "workflow-cards/version": "2926d4313fb1"
+    }
   }
 ]
