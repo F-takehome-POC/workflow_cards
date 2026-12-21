@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1020" viewBox="0 0 1400 1020" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif">
+  <!-- Where information goes in workflow-cards. Render: docs/render_diagram.sh (Chrome headless) -> architecture.png -->
+  <defs>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B63B8"/></marker>
+    <marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker>
+    <marker id="gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+    <marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C77A1A"/></marker>
+  </defs>
+  <rect width="1400" height="1020" fill="#fff"/>
+
+  <!-- Author's Claude -->
+  <rect x="32" y="32" width="397" height="156" rx="18" fill="#E8F0FB" stroke="#3B63B8" stroke-width="3"/>
+  <text x="230" y="78" text-anchor="middle" font-size="29" font-weight="700" fill="#3B63B8">Author's Claude</text>
+  <text x="230" y="116" text-anchor="middle" font-size="22" fill="#333">Interviews the author,</text>
+  <text x="230" y="148" text-anchor="middle" font-size="22" fill="#333">fills in the card</text>
+
+  <!-- Teammate's Claude -->
+  <rect x="972" y="32" width="397" height="156" rx="18" fill="#E6F4EA" stroke="#2E8B57" stroke-width="3"/>
+  <text x="1170" y="78" text-anchor="middle" font-size="29" font-weight="700" fill="#2E8B57">Teammate's Claude</text>
+  <text x="1170" y="116" text-anchor="middle" font-size="22" fill="#333">Uses library skills, checks</text>
+  <text x="1170" y="148" text-anchor="middle" font-size="22" fill="#333">the case, grades the output</text>
+
+  <!-- 1 Share -->
+  <line x1="300" y1="190" x2="558" y2="348" stroke="#3B63B8" stroke-width="3" marker-end="url(#blue)"/>
+  <text x="250" y="268" text-anchor="middle" font-size="22" fill="#3B63B8">1&#160;&#160;Share: card, payload,</text>
+  <text x="250" y="297" text-anchor="middle" font-size="22" fill="#3B63B8">3 examples</text>
+
+  <!-- 2 Search, check, grade, rate (both ways) -->
+  <line x1="852" y1="348" x2="1078" y2="192" stroke="#2E8B57" stroke-width="3" marker-start="url(#green)" marker-end="url(#green)"/>
+  <rect x="660" y="212" width="330" height="60" fill="#fff"/>
+  <text x="985" y="238" text-anchor="end" font-size="22" fill="#2E8B57">2&#160;&#160;Search, check, grade, rate</text>
+  <text x="985" y="267" text-anchor="end" font-size="22" fill="#2E8B57">Back: skills, cards, verdicts</text>
+
+  <!-- 3 Install (optional) -->
+  <line x1="1300" y1="190" x2="1300" y2="378" stroke="#555" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#gray)"/>
+  <text x="1288" y="276" text-anchor="end" font-size="22" fill="#555">3&#160;&#160;Install</text>
+  <text x="1288" y="304" text-anchor="end" font-size="22" fill="#555">(optional)</text>
+
+  <!-- MCP server -->
+  <rect x="452" y="352" width="496" height="206" rx="18" fill="#FDF0E0" stroke="#C77A1A" stroke-width="3"/>
+  <text x="700" y="396" text-anchor="middle" font-size="29" font-weight="700" fill="#C77A1A">MCP server</text>
+  <text x="700" y="434" text-anchor="middle" font-size="22" fill="#333">Hosted on Cloudflare Workers</text>
+  <text x="700" y="465" text-anchor="middle" font-size="22" fill="#333">Checks cards, scans for secrets and PII,</text>
+  <text x="700" y="496" text-anchor="middle" font-size="22" fill="#333">runs examples, grades output,</text>
+  <text x="700" y="527" text-anchor="middle" font-size="22" fill="#333">serves skills live from the library</text>
+
+  <!-- Skills folder (optional copy) -->
+  <rect x="1102" y="382" width="267" height="146" rx="18" fill="#F3F3F5" stroke="#555" stroke-width="3" stroke-dasharray="10 8"/>
+  <text x="1235" y="422" text-anchor="middle" font-size="24" font-weight="700" fill="#444">Skills folder</text>
+  <text x="1235" y="464" text-anchor="middle" font-size="22" fill="#333">A saved copy that</text>
+  <text x="1235" y="496" text-anchor="middle" font-size="22" fill="#333">won't update itself</text>
+
+  <!-- GitHub repo -->
+  <rect x="32" y="722" width="1337" height="212" rx="18" fill="#F5F5F7" stroke="#222" stroke-width="3"/>
+  <rect x="62" y="746" width="417" height="113" rx="12" fill="#fff" stroke="#999" stroke-width="2"/>
+  <text x="270" y="784" text-anchor="middle" font-size="24" font-weight="700" fill="#222">workflows/&lt;id&gt;/</text>
+  <text x="270" y="826" text-anchor="middle" font-size="22" fill="#444">card, payload, examples</text>
+  <rect x="502" y="746" width="397" height="113" rx="12" fill="#fff" stroke="#999" stroke-width="2"/>
+  <text x="700" y="784" text-anchor="middle" font-size="24" font-weight="700" fill="#222">usage/</text>
+  <text x="700" y="826" text-anchor="middle" font-size="22" fill="#444">installs, card reads, ratings</text>
+  <rect x="922" y="746" width="417" height="113" rx="12" fill="#fff" stroke="#999" stroke-width="2"/>
+  <text x="1130" y="784" text-anchor="middle" font-size="24" font-weight="700" fill="#222">Leaderboard</text>
+  <text x="1130" y="826" text-anchor="middle" font-size="22" fill="#444">most pulled, best feedback</text>
+  <text x="700" y="908" text-anchor="middle" font-size="28" font-weight="700" fill="#222">GitHub repo: workflow_cards (the system of record)</text>
+
+  <!-- Save and log -->
+  <line x1="560" y1="560" x2="332" y2="742" stroke="#C77A1A" stroke-width="3" marker-end="url(#orange)"/>
+  <rect x="226" y="626" width="214" height="60" fill="#fff"/>
+  <text x="435" y="652" text-anchor="end" font-size="22" fill="#C77A1A">Save: one commit,</text>
+  <text x="435" y="681" text-anchor="end" font-size="22" fill="#C77A1A">live at once</text>
+  <line x1="800" y1="560" x2="722" y2="742" stroke="#C77A1A" stroke-width="3" marker-end="url(#orange)"/>
+  <text x="820" y="652" font-size="22" fill="#C77A1A">Log installs,</text>
+  <text x="820" y="681" font-size="22" fill="#C77A1A">card reads, ratings</text>
+
+
+  <!-- Footer -->
+  <text x="700" y="972" text-anchor="middle" font-size="21" fill="#444">Every save is a new version, so any change can be rolled back, and skills pick it up within about 20 seconds.</text>
+  <text x="700" y="1002" text-anchor="middle" font-size="21" fill="#444">Cloudflare stores no workflow data, only the keys. All data is synthetic.</text>
+</svg>
